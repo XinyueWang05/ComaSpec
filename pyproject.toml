@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "comaspec"
+version = "0.0.1"
+description = "ComaSpec — a physics-first framework for non-LTE molecular line radiative transfer in cometary comae and other astrophysical media"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Jiheng Hu", email = "hjh18305@gmail.com" }]
+keywords = [
+    "radiative-transfer",
+    "non-LTE",
+    "spectroscopy",
+    "cometary-coma",
+    "water",
+    "astrophysics",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=1.23",
+]
+
+[project.optional-dependencies]
+# Optional GPU / accelerator backends. The core is written with backend-neutral,
+# vectorized array operations so these can be swapped in without code changes.
+cupy = ["cupy"]
+jax = ["jax", "jaxlib"]
+dev = ["pytest>=7.0"]
+
+[project.urls]
+Homepage = "https://github.com/jihenghu/comaspec"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/comaspec"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
