@@ -1,0 +1,52 @@
+"""Neutral (modeled-species) number-density profile — isotropic Haser outflow.
+
+    n(r) = Q / (4 pi r^2 v(r)) * exp[ -(beta / r_h^2) * (r-r_N) / v(r) ]
+
+The exponential photodissociation term is optional (`photodissociation=False`
+gives the free-outflow limit `Q / (4 pi r^2 v)`, which is inverse-square when `v`
+is constant). `props[IDEN]` is the total number density of the modeled species.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+
+class DensityProfile:
+    def __init__(self, beta=1.042e-5, photodissociation=True):
+        if not np.isfinite(beta) or beta < 0.0:
+            raise ValueError("beta (photodissociation rate at 1 AU) must be finite and non-negative")
+        self.beta = float(beta)
+        self.photodissociation = bool(photodissociation)
+
+    def evaluate(
+        self,
+        xcell,
+        velocity,
+        *,
+        production_rate,
+        heliocentric_distance,
+        r_nucleus=0.0,
+    ):
+        r = np.asarray(xcell, dtype=np.float64)
+        v = np.broadcast_to(np.asarray(velocity, dtype=np.float64), r.shape)
+        r_h = float(heliocentric_distance)
+        r_N = float(r_nucleus)
+        if not np.isfinite(production_rate) or production_rate <= 0.0:
+            raise ValueError("production_rate must be finite and positive")
+        if not np.isfinite(r_h) or r_h <= 0.0:
+            raise ValueError("heliocentric_distance must be finite and positive")
+        if not np.isfinite(r_N) or r_N < 0.0:
+            raise ValueError("r_nucleus must be finite and non-negative")
+        if not np.all(np.isfinite(r)) or np.any(r <= 0.0):
+            raise ValueError("xcell must be finite and positive")
+        if np.any(r < r_N):
+            raise ValueError("xcell must be outside the nucleus")
+        if not np.all(np.isfinite(v)) or np.any(v <= 0.0):
+            raise ValueError("velocity must be finite and strictly positive")
+        n = production_rate / (4.0 * np.pi * r**2 * v)
+        if self.photodissociation and self.beta > 0.0:
+            n = n * np.exp(-(self.beta / r_h**2) * (r - r_N) / v)
+        if not np.all(np.isfinite(n)) or np.any(n < 0.0):
+            raise ValueError("density profile produced non-physical values")
+        return np.ascontiguousarray(n, dtype=np.float64)

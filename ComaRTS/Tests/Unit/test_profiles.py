@@ -1,0 +1,157 @@
+"""Unit tests for the Profiles/ models, ComaFactory, and PopulationInitializer."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from ComaRTS.Core.ComaFactory import ComaFactory, make_coma
+from ComaRTS.Profiles.DensityProfile import DensityProfile
+from ComaRTS.Profiles.ElectronProfile import ElectronProfile
+from ComaRTS.Profiles.TemperatureProfile import TemperatureProfile
+from ComaRTS.Profiles.VelocityProfile import VelocityProfile
+from ComaRTS.Populations.PopulationInitializer import (
+    GroundStateInitializer,
+    LTEInitializer,
+    PreviousSolutionInitializer,
+)
+from ComaRTS.Spectroscopy.MolecularData import Water
+from ComaRTS.Utils.Constants import k_B
+from ComaRTS.Utils.Indices import IDEN, IELE, ITEL, ITEMP, IVEL, NPROPS
+
+
+def test_velocity_tanh_positive_increasing_bounded():
+    r = np.geomspace(1e3, 1e7, 30)
+    v = VelocityProfile(v_terminal=750.0, scale=1.5e5).evaluate(r)
+    assert np.all(v > 0.0) and np.all(np.isfinite(v))
+    assert np.all(np.diff(v) >= 0.0)                 # accelerates outward
+    assert v[-1] <= 750.0 and np.isclose(v[-1], 750.0, rtol=1e-3)   # -> terminal
+
+
+def test_density_inverse_square_free_outflow():
+    r = np.array([1.0e3, 2.0e3])
+    v = np.array([700.0, 700.0])
+    n = DensityProfile(photodissociation=False).evaluate(
+        r, v, production_rate=1.0e28, heliocentric_distance=1.5)
+    assert np.isclose(n[1], n[0] / 4.0, rtol=1e-12)
+
+
+def test_density_photodissociation_matches_formula():
+    r = np.array([1.0e3, 5.0e5])
+    v = np.full_like(r, 700.0)
+    beta, q, r_h, r_nucleus = 1.042e-5, 1.0e28, 1.5, 1.0e3
+    n = DensityProfile(beta=beta, photodissociation=True).evaluate(
+        r, v, production_rate=q, heliocentric_distance=r_h, r_nucleus=r_nucleus)
+    expected = q / (4 * np.pi * r**2 * v) * np.exp(
+        -(beta / r_h**2) * (r - r_nucleus) / v)
+    assert np.allclose(n, expected, rtol=1e-12)
+    assert np.isclose(n[0], q / (4 * np.pi * r[0] ** 2 * v[0]), rtol=1e-12)
+
+
+def test_density_rejects_zero_velocity():
+    with pytest.raises(ValueError):
+        DensityProfile().evaluate(np.array([1e3]), np.array([0.0]),
+                                  production_rate=1e28, heliocentric_distance=1.5)
+
+
+def test_temperature_inverse_distance_positive_decreasing():
+    r = np.geomspace(1e3, 1e6, 20)
+    T = TemperatureProfile(t0=150.0, r0=2.0e3, a=1.0, b=0.0).evaluate(r)
+    assert np.all(T > 0.0)
+    assert np.all(np.diff(T) < 0.0)                  # cools outward
+    assert np.allclose(T, 150.0 * (2.0e3 / r))       # pure 1/r with b=0
+
+
+def test_profile_outputs_are_vectorized_float64_c_arrays():
+    r = np.geomspace(1e3, 1e6, 12)
+    v = VelocityProfile().evaluate(r)
+    T = TemperatureProfile().evaluate(r)
+    n = DensityProfile(photodissociation=False).evaluate(
+        r, v, production_rate=1e28, heliocentric_distance=1.5)
+    n_e, t_e = ElectronProfile().evaluate(
+        xcell=r, velocity=v, temperature=T,
+        production_rate=1e28, heliocentric_distance=1.5)
+
+    for values in (v, T, n, n_e, t_e):
+        assert values.shape == r.shape
+        assert values.dtype == np.float64
+        assert values.flags["C_CONTIGUOUS"]
+        assert np.all(np.isfinite(values))
+
+
+def test_electron_biver_temperature_regimes_and_positive_density():
+    r = np.geomspace(1e3, 1e6, 60)
+    q, r_h, t_emax = 1.0e28, 1.5, 1.0e4
+    v = VelocityProfile().evaluate(r)
+    T = TemperatureProfile().evaluate(r)
+    n_e, t_e = ElectronProfile(t_emax=t_emax).evaluate(
+        xcell=r, velocity=v, temperature=T,
+        production_rate=q, heliocentric_distance=r_h)
+    assert np.all(n_e > 0.0) and np.all(np.isfinite(n_e))
+    r_cs = 1.125e6 * (1e-29 * q) ** 0.75
+    inner, outer = r < r_cs, r >= 2.0 * r_cs
+    assert inner.any() and outer.any()
+    assert np.allclose(t_e[inner], T[inner])         # thermalized with neutrals inside
+    assert np.allclose(t_e[outer], t_emax)           # hot plateau outside
+
+
+def test_comafactory_builds_valid_coma():
+    coma = make_coma(ncell=8, r_nucleus=1e3, r_outer=1e6,
+                     production_rate=1e28, heliocentric_distance=1.5, nlevel=2)
+    assert coma.props.shape == (NPROPS, 8)
+    assert coma.props.flags["C_CONTIGUOUS"] and coma.props.dtype == np.float64
+    assert np.all(coma.props[ITEMP] > 0.0)
+    assert np.all(coma.props[IDEN] > 0.0)
+    assert np.all(coma.props[IVEL] > 0.0)
+    assert np.all(coma.props[IELE] > 0.0)
+    assert np.all(coma.props[ITEL] > 0.0)
+    assert np.all(np.diff(coma.xbound) > 0.0)
+    assert np.all((coma.xbound[:-1] < coma.xcell) & (coma.xcell < coma.xbound[1:]))
+    assert np.allclose(coma.frac[:, 0], 1.0)
+    assert np.allclose(coma.population.sum(axis=1), coma.props[IDEN])
+    assert coma.validate() is coma
+
+
+def test_ground_state_initializer():
+    coma = make_coma(ncell=4, r_nucleus=1e3, r_outer=1e6, production_rate=1e28,
+                     heliocentric_distance=1.5, nlevel=2, initializer=GroundStateInitializer())
+    assert np.allclose(coma.frac[:, 0], 1.0)
+    assert np.allclose(coma.frac[:, 1], 0.0)
+    assert np.allclose(coma.population.sum(axis=1), coma.props[IDEN])
+
+
+def test_lte_initializer_recovers_boltzmann():
+    molecule = Water()
+    coma = ComaFactory(initializer=LTEInitializer()).build(
+        ncell=5, r_nucleus=1e3, r_outer=1e6, production_rate=1e28,
+        heliocentric_distance=1.5, nlevel=2, molecule=molecule)
+    line = molecule.transitions[0]
+    lo, up = line.level_l, line.level_u
+    ratio = coma.frac[:, up] / coma.frac[:, lo]
+    expected = (line.g_u / line.g_l) * np.exp(-(line.E_u - line.E_l) / (k_B * coma.gas_temperature))
+    assert np.allclose(ratio, expected, rtol=1e-12)
+    assert np.allclose(coma.frac.sum(axis=1), 1.0)
+    assert np.allclose(coma.population.sum(axis=1), coma.props[IDEN])
+    assert coma.validate() is coma
+
+
+def test_previous_solution_initializer_reuses_fractions_with_current_density():
+    previous = make_coma(ncell=4, r_nucleus=1e3, r_outer=1e6, production_rate=1e28,
+                         heliocentric_distance=1.5, nlevel=2,
+                         initializer=GroundStateInitializer(ground_level=1))
+    coma = make_coma(ncell=4, r_nucleus=1e3, r_outer=1e6, production_rate=2e28,
+                     heliocentric_distance=1.5, nlevel=2,
+                     initializer=PreviousSolutionInitializer(previous))
+
+    assert np.allclose(coma.frac, previous.frac)
+    assert np.allclose(coma.population.sum(axis=1), coma.props[IDEN])
+    assert not np.allclose(coma.population, previous.population)
+    assert coma.validate() is coma
+
+
+def test_previous_solution_initializer_rejects_shape_mismatch():
+    frac = np.full((3, 2), 0.5, dtype=np.float64)
+    with pytest.raises(ValueError, match="match coma shape"):
+        make_coma(ncell=4, r_nucleus=1e3, r_outer=1e6, production_rate=1e28,
+                  heliocentric_distance=1.5, nlevel=2,
+                  initializer=PreviousSolutionInitializer(frac=frac))

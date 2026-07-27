@@ -1,27 +1,29 @@
-# ComaSpec
+# ComaRTS
 
-A physics-first framework for non-LTE molecular line radiative transfer in cometary
-comae, planetary atmospheres, and other astrophysical media. The first application is
-sub-millimeter water lines in cometary comae.
+A physics-first framework for non-LTE molecular excitation and spectral-line
+radiative transfer in cometary comae, planetary atmospheres, and other
+astrophysical media. The first application is sub-millimeter water lines in
+cometary comae.
 
-ComaSpec is designed around the underlying physics: physical entities are first-class
-objects (`Coma`, `LineTransition`, `RadiationField`, `Observation`), state is stored as
-contiguous arrays, and algorithms are vectorized for NumPy/CuPy/JAX.
+ComaRTS is designed around the underlying physics: physical entities are
+first-class objects (`Coma`, `MolecularLine`, `MeanRadiationField`, `Spectrum`),
+state is stored as contiguous `float64` arrays, and algorithms are vectorized for
+NumPy/CuPy/JAX.
 
 > **Physics determines the software architecture.**
 
 ## Status
 
-Early development. Building the Phase-1 radiative-transfer core plus a minimal
-observation layer:
+Early development. Building the v1 radiative-transfer core:
 
 ```
-Coma → LineTransition → LineProfile → Mechanisms → RadiationField
-     → Statistical Equilibrium → Radiative Transfer → Spectrum → T_A(ν)
+Coma → Molecule/MolecularLine → LineProfile → Rates → RT (Local EP / spherical CEP)
+     → Statistical Equilibrium → NonLTESolver → SphericalFormalSolver → Spectrum T_A(v)
 ```
 
-Geometry (rays, shape models, SPICE) and additional solvers (Monte Carlo, ALI) are
-deferred.
+Deferred RT solvers (Monte Carlo, spherical Λ-iteration, plane-parallel DISORT)
+are stubs only. The binding design rules live in
+[`ComaRTS-project-design-spec-v2.md`](ComaRTS-project-design-spec-v2.md).
 
 ## Install (development)
 
@@ -38,8 +40,19 @@ pytest
 ## Layout
 
 ```
-src/comaspec/     the package (coma, molecule, line_profiles, mechanisms,
-                  radiation, solver, observation; constants.py, index.py)
-tests/            unit tests
+ComaRTS/          the package
+  Core/           Coma, ComaFactory, Molecule, Observer
+  Profiles/       density / temperature / velocity / electron profiles
+  Geometry/       spherical ray tracer, beam geometry
+  Spectroscopy/   MolecularLine, BuiltinLines, LAMDA/HITRAN/CDMS readers,
+                  line profiles, line optics
+  Rates/          excitation mechanisms + rate-matrix assembly
+  Populations/    StatisticalEquilibriumSolver, NonLTESolver
+  RTSolvers/      AbcRTSolver / AbcFormalSolver + Local EP, spherical CEP,
+                  SphericalFormalSolver (+ deferred stubs)
+  Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
+  Instruments/    beam pattern, MIRO / ALMA
+  Utils/          Constants, Indices, Numerics, Units, Validation
+  Tests/          Unit / Integration / Benchmarks
 examples/         runnable end-to-end examples
 ```

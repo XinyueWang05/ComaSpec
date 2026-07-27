@@ -3,11 +3,11 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "comaspec"
+name = "comarts"
 version = "0.0.1"
-description = "ComaSpec — a physics-first framework for non-LTE molecular line radiative transfer in cometary comae and other astrophysical media"
+description = "ComaRTS — a physics-first framework for non-LTE molecular excitation and spectral-line radiative transfer in cometary comae and other astrophysical media"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Jiheng Hu", email = "hjh18305@gmail.com" }]
 keywords = [
@@ -25,6 +25,7 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=1.23",
+    "scipy>=1.7",
 ]
 
 [project.optional-dependencies]
@@ -35,11 +36,17 @@ jax = ["jax", "jaxlib"]
 dev = ["pytest>=7.0"]
 
 [project.urls]
-Homepage = "https://github.com/jihenghu/comaspec"
+Homepage = "https://github.com/jihenghu/comarts"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/comaspec"]
+packages = ["ComaRTS"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
+testpaths = ["ComaRTS/Tests"]
+pythonpath = ["."]
+addopts = ["--strict-markers"]
+markers = [
+    "unit: fast unit tests for isolated modules",
+    "integration: cross-module or end-to-end integration tests",
+    "benchmark: benchmark tests, excluded from routine correctness checks unless selected",
+]
