@@ -18,10 +18,10 @@ import numpy as np
 from scipy.special import k0 as bessel_k0
 
 from ..Utils.Constants import c, e, epsilon0, h, k_B, m_e
-from .AbcTransitionMechanism import AbcTransitionMechanism, add_pair, empty_rate_matrix
+from .TransitionMechanism import TransitionMechanism, add_pair, empty_rate_matrix
 
 
-class WaterElectronCollision(AbcTransitionMechanism):
+class WaterElectronCollision(TransitionMechanism):
     def evaluate(self, *, coma, molecule, radiation_field=None):
         T_e = coma.electron_temperature    # (ncell,)
         n_e = coma.electron_density        # (ncell,)

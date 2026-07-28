@@ -27,20 +27,20 @@ Population-coupling solvers use profile-integrated transition quantities and do 
 
 ### 2.1 Object-oriented boundaries, array-oriented numerical core
 
-Public calls use physical context objects such as `coma`, `species`, `line`, and `observer`. Inside performance-critical calculations, solvers operate directly on validated, contiguous NumPy arrays.
+Public calls use physical context objects such as `coma`, `molecule`, `line`, and `observer`. Inside performance-critical calculations, solvers operate directly on validated, contiguous NumPy arrays.
 
 ### 2.2 Clear data ownership
 
 - `Coma` owns the spatial grid, gas profiles, fractional level populations, and level number densities.
-- `Species` owns molecular levels, radiative transitions, and collision datasets.
-- `Transition` owns line constants and its line-profile model.
+- `Molecule` owns molecular mass, levels, radiative transitions, and collision datasets.
+- `MolecularLine` owns line constants and its line-profile model.
 - `RTSolvers` compute radiation fields or emergent spectra.
 - `StatisticalEquilibriumSolver` computes populations from all radiative and collisional rates.
 - Result objects own outputs, diagnostics, convergence state, and metadata.
 
 ### 2.3 No duplicated primitive arguments
 
-A public solver shall not request loose values such as `Aul`, `nu0`, temperature arrays, velocity arrays, or density arrays when those values already belong to `Transition` or `Coma`.
+A public solver shall not request loose values such as `A_ul`, `nu_ul`, temperature arrays, velocity arrays, or density arrays when those values already belong to `MolecularLine`, `Molecule`, or `Coma`.
 
 ### 2.4 Explicit shapes, units, and memory order
 
@@ -68,7 +68,7 @@ ComaRTS/
 │   ├── Coma.py
 │   ├── ComaFactory.py
 │   ├── Nucleus.py
-│   ├── Species.py
+│   ├── Molecule.py
 │   └── Observer.py
 │
 ├── Profiles/
@@ -85,8 +85,11 @@ ComaRTS/
 │
 ├── Spectroscopy/
 │   ├── EnergyLevel.py
-│   ├── Transition.py
-│   ├── TransitionMechanism.py
+│   ├── MolecularLine.py
+│   ├── BuiltinLines.py
+│   ├── Lamda.py
+│   ├── Hitran.py
+│   ├── CDMS.py
 │   ├── CollisionData.py
 │   ├── LineProfile.py
 │   ├── GaussianLineProfile.py
@@ -94,22 +97,24 @@ ComaRTS/
 │   └── MolecularData.py
 │
 ├── Rates/
-│   ├── RateEquation.py
-│   ├── RateMatrixBuilder.py
-│   ├── RadiativeRates.py
-│   ├── CollisionRates.py
-│   ├── SolarPumpingRates.py
-│   ├── ElectronImpactRates.py
-│   └── PhotochemicalRates.py
+│   ├── TransitionMechanism.py
+│   ├── SpontaneousEmission.py
+│   ├── StimulatedEmission.py
+│   ├── RadiativeAbsorption.py
+│   ├── WaterWaterCollision.py
+│   ├── WaterElectronCollision.py
+│   ├── SolarPumping.py
+│   ├── PhotochemicalRates.py
+│   └── RateMatrixBuilder.py
 │
 ├── Populations/
 │   ├── StatisticalEquilibriumSolver.py
 │   ├── PopulationInitializer.py
-│   └── NonLTEIterationController.py
+│   └── NonLTESolver.py
 │
 ├── RTSolvers/
-│   ├── AbcRTSolver.py
-│   ├── AbcFormalSolver.py
+│   ├── RTSolver.py
+│   ├── FormalRTSolver.py
 │   ├── LocalEscapeProbabilitySolver.py
 │   ├── SphericalCoupledEscapeProbabilitySolver.py
 │   ├── SphericalFormalSolver.py
@@ -124,7 +129,7 @@ ComaRTS/
 │   └── Spectrum.py
 │
 ├── Instruments/
-│   ├── AbcInstrument.py
+│   ├── Instrument.py
 │   ├── BeamPattern.py
 │   ├── MIROInstrument.py
 │   └── ALMAInstrument.py
@@ -142,7 +147,7 @@ ComaRTS/
     └── Benchmarks/
 ```
 
-Python files and primary classes use PascalCase names. Public methods use lower camel case.
+Python files and primary classes use PascalCase names, one primary class per file. Public methods, function parameters, and `coma` attributes use snake_case (`solve`, `evaluate`, `make_coma`, `coma.heliocentric_distance`). Abstract base classes take the plain domain name with no prefix (`RTSolver`, `FormalRTSolver`, `TransitionMechanism`, `Instrument`, `LineProfile`); concrete subclasses are named for what specializes them. Physical-quantity attributes follow literature symbols and may carry capitals (`nu_ul`, `A_ul`, `B_lu`, `g_u`, `E_l`, `level_l`) — that notation rule takes precedence over snake_case for physics symbols.
 
 ---
 
@@ -201,7 +206,7 @@ ITEL  = 4  # electron temperature, K
 The storage convention is property-major:
 
 ```text
-props[propertyIndex, cellIndex]
+props[property_index, cell_index]
 ```
 
 This provides contiguous radial profiles for vectorized rate and optical calculations.
@@ -209,11 +214,11 @@ This provides contiguous radial profiles for vectorized rate and optical calcula
 Convenience read-only properties may expose:
 
 ```python
-coma.gasTemperature     -> props[ITEMP]
-coma.totalDensity       -> props[IDEN]
-coma.radialVelocity     -> props[IVEL]
-coma.electronDensity    -> props[IELE]
-coma.electronTemperature -> props[ITEL]
+coma.gas_temperature     -> props[ITEMP]
+coma.total_density       -> props[IDEN]
+coma.radial_velocity     -> props[IVEL]
+coma.electron_density    -> props[IELE]
+coma.electron_temperature -> props[ITEL]
 ```
 
 They are views, not duplicated arrays.
@@ -223,20 +228,20 @@ They are views, not duplicated arrays.
 Fractional level populations:
 
 ```python
-prim: np.ndarray  # shape (ncell, nlevel), float64, C-contiguous
+frac: np.ndarray  # shape (ncell, nlevel), float64, C-contiguous
 ```
 
 Level number densities:
 
 ```python
-density: np.ndarray  # shape (ncell, nlevel), m^-3, float64, C-contiguous
+population: np.ndarray  # shape (ncell, nlevel), m^-3, float64, C-contiguous
 ```
 
 Conventions:
 
 ```text
-prim[cellIndex, levelIndex]
-density[cellIndex, levelIndex]
+frac[cell_index, level_index]
+population[cell_index, level_index]
 ```
 
 For every cell:
@@ -246,7 +251,7 @@ For every cell:
 \qquad x_i \ge 0,
 \]
 
-where `x_i = prim[cell, i]`.
+where `x_i = frac[cell, i]`.
 
 The conversion from fractional to level number density is:
 
@@ -257,14 +262,14 @@ n_i(r_c)=x_i(r_c)n_{\rm tot}(r_c),
 implemented as:
 
 ```python
-density[:, :] = prim * props[IDEN, :, None]
+population[:, :] = frac * props[IDEN, :, None]
 ```
 
 The reverse conversion is:
 
 ```python
-props[IDEN, :] = density.sum(axis=1)
-prim[:, :] = density / props[IDEN, :, None]
+props[IDEN, :] = population.sum(axis=1)
+frac[:, :] = population / props[IDEN, :, None]
 ```
 
 Zero-total-density cells require an explicit policy, preferably setting all level fractions to zero and excluding the cell from population solves.
@@ -274,8 +279,8 @@ Zero-total-density cells require an explicit policy, preferably setting all leve
 `Coma` also owns source properties used by multiple physics modules:
 
 ```python
-heliocentricDistance: float | None  # AU
-productionRate: float | None        # molecules s^-1
+heliocentric_distance: float | None  # AU
+production_rate: float | None        # molecules s^-1
 ```
 
 Optional metadata may include nucleus radius, gas composition fractions, epoch, and model provenance.
@@ -291,16 +296,16 @@ class Coma:
     xcell: np.ndarray
     xbound: np.ndarray
     props: np.ndarray
-    prim: np.ndarray
-    density: np.ndarray
+    frac: np.ndarray
+    population: np.ndarray
 
-    heliocentricDistance: float | None
-    productionRate: float | None
+    heliocentric_distance: float | None
+    production_rate: float | None
 
-    def primitiveToConservation(self) -> None:
+    def fraction_to_population(self) -> None:
         ...
 
-    def conservativeToPrimitive(self) -> None:
+    def population_to_fraction(self) -> None:
         ...
 
     def validate(self) -> None:
@@ -332,7 +337,7 @@ A standard factory follows this order:
 For a coma spanning many orders of magnitude, logarithmic boundaries are recommended:
 
 ```python
-xbound = np.geomspace(rNucleus, rOuter, ncell + 1)
+xbound = np.geomspace(r_nucleus, r_outer, ncell + 1)
 xcell = np.sqrt(xbound[:-1] * xbound[1:])
 ```
 
@@ -368,22 +373,22 @@ n(r)=\frac{Q}{4\pi r^2v(r)}
 \exp\left[-\int_{r_N}^{r}\frac{\beta(r')}{v(r')}dr'\right].
 \]
 
-For constant outflow speed and a photodestruction rate scaled by heliocentric distance:
+For constant outflow speed and a photodestruction rate scaled by heliocentric distance, the standard Haser form measures the attenuation from the nucleus centre (`r_N` bounds the grid but does not offset the exponent):
 
 \[
 n(r)=\frac{Q}{4\pi r^2v(r)}
-\exp\left[-\frac{\beta_{1\,\mathrm{AU}}}{r_h^2}\frac{r-r_N}{v(r)}\right].
+\exp\left[-\frac{\beta_{1\,\mathrm{AU}}}{r_h^2}\frac{r}{v(r)}\right].
 \]
 
 This profile populates:
 
 ```python
-props[IDEN, :] = neutralDensity
+props[IDEN, :] = neutral_density
 ```
 
 For a multi-species coma, `props[IDEN]` must have a documented meaning. Recommended v1 convention:
 
-> `props[IDEN]` is the total number density of the species whose populations are stored in `prim` and `density` for the current non-LTE solve.
+> `props[IDEN]` is the total number density of the species whose populations are stored in `frac` and `population` for the current non-LTE solve.
 
 A future multi-species state may hold one population block per species while retaining shared gas profiles.
 
@@ -400,7 +405,7 @@ or another positive empirical/thermochemical profile.
 It populates:
 
 ```python
-props[ITEMP, :] = gasTemperature
+props[ITEMP, :] = gas_temperature
 ```
 
 ## 5.6 Electron profiles
@@ -408,8 +413,8 @@ props[ITEMP, :] = gasTemperature
 Electron density and temperature are computed from a selected coma electron model:
 
 ```python
-props[IELE, :] = electronDensity
-props[ITEL, :] = electronTemperature
+props[IELE, :] = electron_density
+props[ITEL, :] = electron_temperature
 ```
 
 The model must return finite, nonnegative arrays. Electron profiles are independent inputs to electron-impact transition rates and need not be fixed fractions of neutral density.
@@ -421,8 +426,8 @@ Supported initializations should include:
 ### Ground-state initialization
 
 ```python
-prim[:, :] = 0.0
-prim[:, groundLevelIndex] = 1.0
+frac[:, :] = 0.0
+frac[:, ground_level_index] = 1.0
 ```
 
 ### LTE initialization
@@ -438,7 +443,7 @@ A converged population field from a nearby production rate, epoch, or model para
 After initialization:
 
 ```python
-coma.primitiveToConservation()
+coma.fraction_to_population()
 ```
 
 ## 5.8 Typical profile factory example
@@ -447,61 +452,61 @@ coma.primitiveToConservation()
 import numpy as np
 
 
-def buildTypicalComaProfiles(
+def make_coma(
     *,
     ncell: int,
-    rNucleus: float,
-    rOuter: float,
-    productionRate: float,
-    heliocentricDistance: float,
+    r_nucleus: float,
+    r_outer: float,
+    production_rate: float,
+    heliocentric_distance: float,
     nlevel: int,
 ):
-    xbound = np.geomspace(rNucleus, rOuter, ncell + 1)
+    xbound = np.geomspace(r_nucleus, r_outer, ncell + 1)
     xcell = np.sqrt(xbound[:-1] * xbound[1:])
 
-    terminalVelocity = 700.0
-    accelerationScale = 2.0e4
-    velocity = terminalVelocity * (
-        1.0 - 0.65 * np.exp(-(xcell - rNucleus) / accelerationScale)
+    v_terminal = 700.0
+    scale = 2.0e4
+    velocity = v_terminal * (
+        1.0 - 0.65 * np.exp(-(xcell - r_nucleus) / scale)
     )
     velocity = np.maximum(velocity, 100.0)
 
-    temperature = 25.0 + 90.0 * (rNucleus / xcell) ** 0.4
+    temperature = 25.0 + 90.0 * (r_nucleus / xcell) ** 0.4
 
-    beta1Au = 1.0e-5
-    beta = beta1Au / heliocentricDistance**2
+    beta_1au = 1.0e-5
+    beta = beta_1au / heliocentric_distance**2
     density = (
-        productionRate
+        production_rate
         / (4.0 * np.pi * xcell**2 * velocity)
-        * np.exp(-beta * (xcell - rNucleus) / velocity)
+        * np.exp(-beta * xcell / velocity)
     )
 
-    electronDensity = 1.0e-5 * density
-    electronTemperature = np.maximum(temperature, 100.0)
+    electron_density = 1.0e-5 * density
+    electron_temperature = np.maximum(temperature, 100.0)
 
     props = np.empty((5, ncell), dtype=np.float64, order="C")
     props[ITEMP] = temperature
     props[IDEN] = density
     props[IVEL] = velocity
-    props[IELE] = electronDensity
-    props[ITEL] = electronTemperature
+    props[IELE] = electron_density
+    props[ITEL] = electron_temperature
 
-    prim = np.zeros((ncell, nlevel), dtype=np.float64, order="C")
-    prim[:, 0] = 1.0
+    frac = np.zeros((ncell, nlevel), dtype=np.float64, order="C")
+    frac[:, 0] = 1.0
 
-    levelDensity = np.ascontiguousarray(
-        prim * props[IDEN, :, None],
+    population = np.ascontiguousarray(
+        frac * props[IDEN, :, None],
         dtype=np.float64,
     )
 
-    return xcell, xbound, props, prim, levelDensity
+    return xcell, xbound, props, frac, population
 ```
 
 The actual `ComaFactory` may wrap this logic in a convenience constructor, but the core `Coma` remains a validated state container rather than a profile-calculation engine.
 
 ---
 
-## 6. Species, levels, and transitions
+## 6. Molecules, levels, and transitions
 
 ## 6.1 Energy levels
 
@@ -514,21 +519,21 @@ energy: float       # J or cm^-1 with explicit unit convention
 degeneracy: float
 ```
 
-All transitions refer to level indices in the species-level array.
+All transitions refer to level indices in the molecule's level array.
 
 ## 6.2 Radiative bound-bound transition
 
 A line transition owns:
 
 ```python
-lowerLevel: int
-upperLevel: int
+level_l: int
+level_u: int
 frequency: float       # Hz
-Aul: float             # s^-1
-gLower: float
-gUpper: float
-molecularMass: float   # kg
-lineProfile: LineProfile
+A_ul: float             # s^-1
+g_l: float
+g_u: float
+mass: float   # kg
+line_profile: LineProfile
 ```
 
 Einstein coefficients obey:
@@ -614,7 +619,7 @@ For a radiatively pumped transition `l -> u`:
 R^{\odot}_{l\rightarrow u}(r)=B_{lu}\bar J^{\odot}_{lu}(r).
 \]
 
-The external field may include heliocentric dilution and attenuation. Source distance is read from `coma.heliocentricDistance`.
+The external field may include heliocentric dilution and attenuation. Source distance is read from `coma.heliocentric_distance`.
 
 ### Photochemical source and sink
 
@@ -707,14 +712,14 @@ Replace one row with normalization:
 \sum_i n_i=n_{\rm tot}.
 \]
 
-The right-hand side is zero except for the normalization row, whose value is `nTot`.
+The right-hand side is zero except for the normalization row, whose value is `n_tot`.
 
 Expected working arrays:
 
 ```python
-rateMatrix.shape == (ncell, nlevel, nlevel)
+rate_matrix.shape == (ncell, nlevel, nlevel)
 rhs.shape == (ncell, nlevel)
-newDensity.shape == (ncell, nlevel)
+new_density.shape == (ncell, nlevel)
 ```
 
 For memory efficiency, cells may be solved sequentially or in batches; a full three-dimensional matrix need not be permanently stored.
@@ -768,7 +773,7 @@ then all profile formulas and tests must use that convention consistently. The s
 
 ## 8.2 Doppler-shifted local line center
 
-For observer-frame line-of-sight velocity `vLos`:
+For observer-frame line-of-sight velocity `v_los`:
 
 \[
 \nu_c(r)=\nu_0\left(1-\frac{v_{\rm los}(r)}{c}\right)
@@ -794,7 +799,7 @@ v_{\rm los}=v_r(r)\mu,
 Units:
 
 ```text
-phiNu: Hz^-1
+phi: Hz^-1
 ```
 
 Normalization:
@@ -827,7 +832,7 @@ Frequency is the last axis so each cell or segment spectrum is contiguous.
 
 ## 8.5 Bin-integrated profile weights
 
-For finite observer bins `[nuEdge[k], nuEdge[k+1]]`:
+For finite observer bins `[nu_edge[k], nu_edge[k+1]]`:
 
 \[
 w_{ik}=\int_{\nu_{k-1/2}}^{\nu_{k+1/2}}
@@ -847,7 +852,7 @@ w_{ik}=\frac12\left[
 A finite grid may normalize the retained weights:
 
 ```python
-profileWeight /= profileWeight.sum(axis=-1, keepdims=True)
+profile_weight /= profile_weight.sum(axis=-1, keepdims=True)
 ```
 
 but the result metadata must report that finite-grid renormalization occurred.
@@ -859,8 +864,8 @@ but the result metadata must report that finite-grid renormalization occurred.
 For transition `u -> l`, level densities are:
 
 ```python
-nLower = coma.density[:, lowerLevel]
-nUpper = coma.density[:, upperLevel]
+n_l = coma.population[:, line.level_l]
+n_u = coma.population[:, line.level_u]
 ```
 
 ## 9.1 Emissivity
@@ -981,7 +986,7 @@ These classes obey the same broad physical role but raise `NotImplementedError` 
 The iteration controller performs:
 
 ```text
-current coma.density
+current coma.population
         ↓
 RT solver computes jBar
         ↓
@@ -989,7 +994,7 @@ rate mechanisms compute Pij
         ↓
 StatisticalEquilibriumSolver solves each cell
         ↓
-update coma.density and coma.prim
+update coma.population and coma.frac
         ↓
 convergence test
 ```
@@ -1016,7 +1021,7 @@ Every accepted update must preserve:
 - finite level densities;
 - nonnegative level densities, unless a numerical diagnostic mode is active;
 - per-cell total density;
-- normalized `prim`.
+- normalized `frac`.
 
 ---
 
@@ -1031,13 +1036,13 @@ After populations converge, the formal solver computes the spectrum seen by an o
 The solver owns a common observer-frame grid:
 
 ```python
-velocityBins.shape == (nbin,)
+velocity_bins.shape == (nbin,)
 ```
 
 or:
 
 ```python
-frequencyBins.shape == (nbin,)
+frequency_bins.shape == (nbin,)
 ```
 
 All ray segments use the same bins. Local velocity changes only the Doppler-shifted profile evaluated on those bins.
@@ -1086,7 +1091,7 @@ frequency
 velocity
 ta
 tb
-fluxDensity
+flux_density
 metadata
 ```
 
@@ -1098,14 +1103,14 @@ Only quantities actually calculated need to be populated.
 
 ## 13.1 Core solver boundary
 
-Population-coupling RT solvers consume the current coma state and species spectroscopy, and return profile-integrated `jBar`.
+Population-coupling RT solvers consume the current coma state and the molecule's spectroscopy, and return profile-integrated `jBar`.
 
 Conceptual contract:
 
 ```python
-radiationField = rtSolver.solve(
+radiation_field = rt_solver.solve(
     coma=coma,
-    species=species,
+    molecule=molecule,
 )
 ```
 
@@ -1113,7 +1118,7 @@ The public boundary passes context objects. Internally, the solver binds direct 
 
 ```python
 props = coma.props
-density = coma.density
+population = coma.population
 xcell = coma.xcell
 xbound = coma.xbound
 ```
@@ -1121,10 +1126,10 @@ xbound = coma.xbound
 ## 13.2 Statistical-equilibrium boundary
 
 ```python
-newPopulations = statisticalEquilibriumSolver.solve(
+new_populations = statistical_equilibrium_solver.solve(
     coma=coma,
-    species=species,
-    radiationField=radiationField,
+    molecule=molecule,
+    radiation_field=radiation_field,
 )
 ```
 
@@ -1133,9 +1138,9 @@ The solver reads all enabled transition mechanisms and returns a complete update
 ## 13.3 Formal-solution boundary
 
 ```python
-spectrum = formalSolver.solve(
+spectrum = formal_solver.solve(
     coma=coma,
-    species=species,
+    molecule=molecule,
     line=line,
     observer=observer,
     bins=bins,
@@ -1146,7 +1151,7 @@ The formal solver owns the bin-by-bin transfer. The converged populations are re
 
 ## 13.4 Why the data arrays stay inside `Coma`
 
-Keeping `props`, `prim`, and `density` together provides:
+Keeping `props`, `frac`, and `population` together provides:
 
 - one validated spatial state;
 - no duplicated profile arrays across solvers;
@@ -1157,46 +1162,46 @@ Keeping `props`, `prim`, and `density` together provides:
 
 ## 13.5 Why transition physics stays outside `Coma`
 
-Einstein coefficients, level energies, collision datasets, and line profiles belong to `Species` and `Transition`. This allows the same coma profile to be solved for different molecules without rebuilding the macroscopic state.
+Einstein coefficients, level energies, collision datasets, and line profiles belong to `Molecule` and `MolecularLine`. `Coma` therefore carries no molecular data, and `MolecularLine` holds no back-reference to its molecule; `coma`, `molecule`, and `line` travel as sibling arguments. This allows the same coma profile to be solved for different molecules without rebuilding the macroscopic state.
 
 ---
 
 ## 14. End-to-end workflow
 
 ```python
-coma = makeComa(
+coma = make_coma(
     ncell=200,
-    rNucleus=1.7e3,
-    rOuter=1.0e9,
-    productionRate=1.0e26,
-    heliocentricDistance=2.5,
+    r_nucleus=1.7e3,
+    r_outer=1.0e9,
+    production_rate=1.0e26,
+    heliocentric_distance=2.5,
     nlevel=h2o.nlevel,
 )
 
-radiationSolver = SphericalCoupledEscapeProbabilitySolver(...)
-populationSolver = StatisticalEquilibriumSolver(...)
+rt_solver = SphericalCoupledEscapeProbabilitySolver(...)
+population_solver = StatisticalEquilibriumSolver(...)
 
-solution = NonLTEIterationController(
-    radiationSolver=radiationSolver,
-    populationSolver=populationSolver,
+solution = NonLTESolver(
+    rt_solver=rt_solver,
+    population_solver=population_solver,
     tolerance=1.0e-6,
-    maxIterations=200,
+    max_iterations=200,
 ).solve(
     coma=coma,
-    species=h2o,
+    molecule=h2o,
 )
 
-velocityBins = np.linspace(-3000.0, 3000.0, 241)
+velocity_bins = np.linspace(-3000.0, 3000.0, 241)
 
 spectrum = SphericalFormalSolver(...).solve(
     coma=solution.coma,
-    species=h2o,
-    line=h2o.getTransition("1_10-1_01"),
-    observer=miroGeometry,
-    bins=velocityBins,
+    molecule=h2o,
+    line=h2o.get_transition("1_10-1_01"),
+    observer=miro,
+    bins=velocity_bins,
 )
 
-assert spectrum.ta.shape == velocityBins.shape
+assert spectrum.ta.shape == velocity_bins.shape
 ```
 
 Local EP can replace spherical CEP without changing the population or formal-solution calls.
@@ -1209,7 +1214,7 @@ Local EP can replace spherical CEP without changing the population or formal-sol
 
 - correct shapes;
 - `float64`;
-- C-contiguous `props`, `prim`, and `density`;
+- C-contiguous `props`, `frac`, and `population`;
 - finite values;
 - positive temperatures;
 - nonnegative densities;
@@ -1236,7 +1241,7 @@ Local EP can replace spherical CEP without changing the population or formal-sol
 
 - numerical or analytic integral is unity;
 - correct units `Hz^-1`;
-- center shifts with `vLos` using the declared sign convention;
+- center shifts with `v_los` using the declared sign convention;
 - width scales as `sqrt(T/m)`;
 - bin-integrated weights sum to unity over a sufficiently wide grid.
 

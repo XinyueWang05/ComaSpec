@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import numpy as np
 
-from .AbcTransitionMechanism import AbcTransitionMechanism, add_pair, empty_rate_matrix
+from .TransitionMechanism import TransitionMechanism, add_pair, empty_rate_matrix
 
 
-class SolarPumping(AbcTransitionMechanism):
+class SolarPumping(TransitionMechanism):
     def evaluate(self, *, coma, molecule, radiation_field=None):
         if coma.heliocentric_distance is None:
             raise ValueError("SolarPumping requires coma.heliocentric_distance")

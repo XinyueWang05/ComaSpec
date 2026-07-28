@@ -48,7 +48,7 @@ ComaRTS/          the package
                   line profiles, line optics
   Rates/          excitation mechanisms + rate-matrix assembly
   Populations/    StatisticalEquilibriumSolver, NonLTESolver
-  RTSolvers/      AbcRTSolver / AbcFormalSolver + Local EP, spherical CEP,
+  RTSolvers/      RTSolver / FormalRTSolver + Local EP, spherical CEP,
                   SphericalFormalSolver (+ deferred stubs)
   Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
   Instruments/    beam pattern, MIRO / ALMA

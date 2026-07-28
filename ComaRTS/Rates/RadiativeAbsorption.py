@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from .AbcTransitionMechanism import AbcTransitionMechanism, add_pair, empty_rate_matrix
+from .TransitionMechanism import TransitionMechanism, add_pair, empty_rate_matrix
 
 
-class RadiativeAbsorption(AbcTransitionMechanism):
+class RadiativeAbsorption(TransitionMechanism):
     def evaluate(self, *, coma, molecule, radiation_field=None):
         P = empty_rate_matrix(coma, molecule)
         for t, line in enumerate(molecule.transitions):

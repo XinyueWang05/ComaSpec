@@ -11,7 +11,7 @@ from ComaRTS.Spectroscopy.BuiltinLines import BuiltinLines
 from ComaRTS.Spectroscopy.MolecularData import Water
 from ComaRTS.Utils.Constants import c, h, k_B
 from ComaRTS.Utils.Indices import IDEN, IELE, ITEL, ITEMP, IVEL
-from ComaRTS.Rates.AbcTransitionMechanism import AbcTransitionMechanism
+from ComaRTS.Rates.TransitionMechanism import TransitionMechanism
 from ComaRTS.Rates.RadiativeAbsorption import RadiativeAbsorption
 from ComaRTS.Rates.RateMatrixBuilder import RateMatrixBuilder
 from ComaRTS.Rates.SolarPumping import SolarPumping
@@ -64,7 +64,7 @@ def test_evaluate_is_keyword_only():
 
 def test_all_mechanisms_derive_from_base_and_are_zero_arg():
     for cls in ALL_MECHANISMS:
-        assert issubclass(cls, AbcTransitionMechanism)
+        assert issubclass(cls, TransitionMechanism)
         cls()  # zero-argument constructor
 
 

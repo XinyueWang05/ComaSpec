@@ -15,10 +15,10 @@ from __future__ import annotations
 import numpy as np
 
 from ..Utils.Constants import k_B
-from .AbcTransitionMechanism import AbcTransitionMechanism, add_pair, empty_rate_matrix
+from .TransitionMechanism import TransitionMechanism, add_pair, empty_rate_matrix
 
 
-class WaterWaterCollision(AbcTransitionMechanism):
+class WaterWaterCollision(TransitionMechanism):
     def evaluate(self, *, coma, molecule, radiation_field=None):
         T = coma.gas_temperature          # (ncell,)
         n = coma.total_density            # (ncell,)

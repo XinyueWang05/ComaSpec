@@ -14,7 +14,7 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 
-class AbcTransitionMechanism(ABC):
+class TransitionMechanism(ABC):
     @abstractmethod
     def evaluate(self, *, coma, molecule, radiation_field=None):
         """Return `P (ncell, nlevel, nlevel)` of s^-1 rates, `P[c, i, j] = i->j`."""
