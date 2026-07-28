@@ -24,6 +24,8 @@ array expressions over the `(ncell,)` axis — no per-cell loop):
   at the rest frequency ``nu_ul``
 * emissivity ``j_nu = (h nu_ul / 4pi) n_u A_ul phi``  [W m^-3 sr^-1 Hz^-1]
 * absorption ``alpha_nu = (h nu_ul / 4pi) kappa phi``  [m^-1]
+* cumulative optical depth ``tau``, accumulated inward from the outer boundary
+  so that ``tau = 0`` at the outermost layer
 * source function ``S_nu = j_nu / alpha_nu = n_u A_ul / kappa``
   [W m^-2 sr^-1 Hz^-1]
 * excitation temperature ``T_ex = (h nu_ul / k_B) / ln(n_l g_u / (n_u g_l))`` [K]
@@ -95,6 +97,7 @@ class LineOpticsResult:
     phi: np.ndarray                  #: profile [Hz^-1]
     emissivity: np.ndarray           #: j_nu [W m^-3 sr^-1 Hz^-1]
     absorption: np.ndarray           #: alpha_nu [m^-1]
+    tau: np.ndarray                  #: cumulative optical depth, 0 at the outermost layer
     source_function: np.ndarray      #: S_nu [W m^-2 sr^-1 Hz^-1], profile-free
     excitation_temperature: np.ndarray  #: T_ex [K], diagnostic
     degenerate: np.ndarray           #: bool mask, near-zero opacity
@@ -229,6 +232,49 @@ class LineOptics:
         alpha_nu = self.prefactor * kappa * profile
         return np.ascontiguousarray(alpha_nu, dtype=np.float64)
 
+    def tau(self, *, nu=None, alpha=None):
+        """Cumulative optical depth inward, with ``tau = 0`` at the outermost layer.
+
+        Each layer contributes ``alpha * |dx|`` over its own shell width from
+        `coma.xbound`, accumulated from the outer boundary inward:
+
+            ``tau_i = sum over layers strictly outside i of alpha_j |dx_j|``
+
+        so the outermost layer is exactly zero and ``tau`` grows toward the
+        nucleus — the optical depth a photon emitted at layer ``i`` must cross
+        to escape radially. Traversal uses `coma.outer_to_inner_indices()`, so a
+        grid stored inner-to-outer or outer-to-inner gives the same physics, and
+        the result is returned in the coma's own storage order.
+
+        ``alpha`` defaults to :meth:`absorption` at ``nu``; pass an array to
+        reuse one already computed. Any shape whose first axis is the layer axis
+        is accepted, so ``(ncell,)`` and ``(ncell, nbin)`` both work.
+        """
+
+        opacity = (
+            self.absorption(nu=nu)
+            if alpha is None
+            else np.asarray(alpha, dtype=np.float64)
+        )
+        ncell = self.coma.ncell
+        if opacity.ndim < 1 or opacity.shape[0] != ncell:
+            raise ValidationError(
+                f"alpha must have ncell={ncell} as its first dimension, "
+                f"got shape {opacity.shape}"
+            )
+
+        width = np.abs(np.diff(self.coma.xbound))
+        outer_to_inner = self.coma.outer_to_inner_indices()
+        shape = (ncell,) + (1,) * (opacity.ndim - 1)
+
+        contribution = opacity[outer_to_inner] * width[outer_to_inner].reshape(shape)
+        # Exclusive scan: a layer does not absorb its own emission on the way out.
+        ordered = np.cumsum(contribution, axis=0) - contribution
+
+        tau = np.empty_like(ordered)
+        tau[outer_to_inner] = ordered
+        return np.ascontiguousarray(tau, dtype=np.float64)
+
     def source_function(self, *, fill=0.0, rtol=DEFAULT_OPACITY_RTOL):
         """``S = n_u A_ul / kappa`` [W m^-2 sr^-1 Hz^-1] per layer, degeneracy tracked.
 
@@ -280,10 +326,12 @@ class LineOptics:
 
         profile = self.profile(nu=nu)
         source = self.source_function(fill=fill, rtol=rtol)
+        absorption = self.absorption(phi=profile)
         return LineOpticsResult(
             phi=profile,
             emissivity=self.emissivity(phi=profile),
-            absorption=self.absorption(phi=profile),
+            absorption=absorption,
+            tau=self.tau(alpha=absorption),
             source_function=source.value,
             excitation_temperature=self.excitation_temperature(),
             degenerate=source.degenerate,

@@ -41,7 +41,7 @@ def carbon_monoxide():
     )
 
 
-def make_coma(*, n_l, n_u, molecule, T=100.0, v=0.0):
+def make_coma(*, n_l, n_u, molecule, T=100.0, v=0.0, reverse=False):
     """Build a minimal validated `Coma` with prescribed level densities."""
 
     line = molecule.transitions[0]
@@ -68,6 +68,13 @@ def make_coma(*, n_l, n_u, molecule, T=100.0, v=0.0):
     frac = np.zeros_like(population)
     np.divide(population, total[:, None], out=frac, where=total[:, None] > 0.0)
 
+    if reverse:
+        xcell = xcell[::-1]
+        xbound = xbound[::-1]
+        props = props[:, ::-1]
+        frac = frac[::-1]
+        population = population[::-1]
+
     return Coma(
         xcell=xcell,
         xbound=xbound,
@@ -78,9 +85,9 @@ def make_coma(*, n_l, n_u, molecule, T=100.0, v=0.0):
     ).validate()
 
 
-def make_optics(*, n_l, n_u, molecule=None, T=100.0, v=0.0, sigma_v_turb=0.0):
+def make_optics(*, n_l, n_u, molecule=None, T=100.0, v=0.0, sigma_v_turb=0.0, reverse=False):
     molecule = Water() if molecule is None else molecule
-    coma = make_coma(n_l=n_l, n_u=n_u, molecule=molecule, T=T, v=v)
+    coma = make_coma(n_l=n_l, n_u=n_u, molecule=molecule, T=T, v=v, reverse=reverse)
     return LineOptics(
         coma=coma,
         molecule=molecule,
@@ -379,6 +386,95 @@ def test_mixed_inversion_across_layers_keeps_both_signs():
     assert alpha[2] > 0.0
 
 
+# --- cumulative optical depth -----------------------------------------------
+
+
+def test_tau_is_zero_at_the_outermost_layer():
+    optics = make_optics(n_l=[1.0e8] * 5, n_u=[1.0e7] * 5)
+
+    tau = optics.tau()
+
+    outermost = int(optics.coma.outer_to_inner_indices()[0])
+    assert tau.shape == (5,)
+    assert tau[outermost] == 0.0
+    assert np.all(tau >= 0.0)
+
+
+def test_tau_accumulates_inward_over_shell_widths():
+    """A uniform slab gives tau = alpha times the path outside each layer."""
+
+    optics = make_optics(n_l=[1.0e8] * 4, n_u=[1.0e7] * 4)
+    coma = optics.coma
+    alpha = np.full(coma.ncell, 3.0e-7)
+
+    tau = optics.tau(alpha=alpha)
+
+    width = np.abs(np.diff(coma.xbound))
+    outer_to_inner = coma.outer_to_inner_indices()
+    path_outside = np.cumsum(width[outer_to_inner]) - width[outer_to_inner]
+    expected = np.empty(coma.ncell)
+    expected[outer_to_inner] = alpha[0] * path_outside
+
+    assert np.allclose(tau, expected)
+    # Strictly increasing from the outer boundary toward the nucleus.
+    assert np.all(np.diff(tau[outer_to_inner]) > 0.0)
+
+
+def test_tau_is_independent_of_stored_grid_order():
+    kwargs = dict(n_l=[1.0e8, 2.0e8, 3.0e8, 4.0e8], n_u=[1.0e7, 2.0e7, 3.0e7, 4.0e7])
+    forward = make_optics(**kwargs)
+    reversed_grid = make_optics(reverse=True, **kwargs)
+
+    tau_forward = forward.tau()
+    tau_reversed = reversed_grid.tau()
+
+    # Same physics, each returned in its own storage order.
+    assert np.allclose(tau_forward, tau_reversed[::-1])
+    outermost = int(reversed_grid.coma.outer_to_inner_indices()[0])
+    assert tau_reversed[outermost] == 0.0
+
+
+def test_tau_supports_a_trailing_bin_axis():
+    optics = make_optics(n_l=[1.0e8] * 3, n_u=[1.0e7] * 3, v=[0.0, 200.0, 400.0])
+    nu = optics.line.nu_ul * (1.0 + np.linspace(-2.0e-6, 2.0e-6, 5))
+
+    tau = optics.tau(nu=nu)
+
+    assert tau.shape == (3, 5)
+    # Each frequency column is the same integral run independently.
+    alpha = optics.absorption(nu=nu)
+    for column in range(nu.size):
+        assert np.allclose(tau[:, column], optics.tau(alpha=alpha[:, column]))
+
+
+def test_tau_defaults_to_the_absorption_at_nu_ul():
+    optics = make_optics(n_l=[1.0e8] * 3, n_u=[1.0e7] * 3)
+
+    assert np.allclose(optics.tau(), optics.tau(alpha=optics.absorption()))
+
+
+def test_tau_rejects_an_alpha_without_the_layer_axis():
+    optics = make_optics(n_l=[1.0e8] * 3, n_u=[1.0e7] * 3)
+
+    with pytest.raises(ValidationError, match="ncell=3 as its first dimension"):
+        optics.tau(alpha=np.ones(4))
+    with pytest.raises(ValidationError, match="first dimension"):
+        optics.tau(alpha=2.0)
+
+
+def test_tau_is_negative_under_inversion():
+    """Inverted layers subtract optical depth rather than being clipped."""
+
+    optics = make_optics(
+        n_l=[1.0e5] * 3, n_u=[1.0e9] * 3, molecule=carbon_monoxide()
+    )
+
+    tau = optics.tau()
+
+    inner = int(optics.coma.outer_to_inner_indices()[-1])
+    assert tau[inner] < 0.0
+
+
 # --- source function --------------------------------------------------------
 
 
@@ -592,6 +688,7 @@ def test_evaluate_bundle_matches_the_individual_methods():
     assert np.allclose(result.phi, optics.profile())
     assert np.allclose(result.emissivity, optics.emissivity())
     assert np.allclose(result.absorption, optics.absorption())
+    assert np.allclose(result.tau, optics.tau())
     assert np.allclose(result.source_function, optics.source_function().value)
     assert np.allclose(result.excitation_temperature, optics.excitation_temperature())
     assert not np.any(result.degenerate)
