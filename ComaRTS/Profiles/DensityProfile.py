@@ -1,10 +1,13 @@
 """Neutral (modeled-species) number-density profile — isotropic Haser outflow.
 
-    n(r) = Q / (4 pi r^2 v(r)) * exp[ -(beta / r_h^2) * (r-r_N) / v(r) ]
+    n(r) = Q / (4 pi r^2 v(r)) * exp[ -(beta / r_h^2) * r / v(r) ]
 
-The exponential photodissociation term is optional (`photodissociation=False`
-gives the free-outflow limit `Q / (4 pi r^2 v)`, which is inverse-square when `v`
-is constant). `props[IDEN]` is the total number density of the modeled species.
+The photodissociation attenuation is measured from the nucleus centre (`r`, the
+standard Haser form), not from the nucleus surface; `r_nucleus` bounds the grid
+but does not offset the exponent. The term is optional
+(`photodissociation=False` gives the free-outflow limit `Q / (4 pi r^2 v)`,
+which is inverse-square when `v` is constant). `props[IDEN]` is the total number
+density of the modeled species.
 """
 
 from __future__ import annotations
@@ -46,7 +49,7 @@ class DensityProfile:
             raise ValueError("velocity must be finite and strictly positive")
         n = production_rate / (4.0 * np.pi * r**2 * v)
         if self.photodissociation and self.beta > 0.0:
-            n = n * np.exp(-(self.beta / r_h**2) * (r - r_N) / v)
+            n = n * np.exp(-(self.beta / r_h**2) * r / v)
         if not np.all(np.isfinite(n)) or np.any(n < 0.0):
             raise ValueError("density profile produced non-physical values")
         return np.ascontiguousarray(n, dtype=np.float64)

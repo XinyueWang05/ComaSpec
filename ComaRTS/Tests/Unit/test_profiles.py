@@ -37,15 +37,36 @@ def test_density_inverse_square_free_outflow():
 
 
 def test_density_photodissociation_matches_formula():
+    """Haser attenuation is measured from the nucleus centre, not its surface."""
+
     r = np.array([1.0e3, 5.0e5])
     v = np.full_like(r, 700.0)
     beta, q, r_h, r_nucleus = 1.042e-5, 1.0e28, 1.5, 1.0e3
     n = DensityProfile(beta=beta, photodissociation=True).evaluate(
         r, v, production_rate=q, heliocentric_distance=r_h, r_nucleus=r_nucleus)
-    expected = q / (4 * np.pi * r**2 * v) * np.exp(
-        -(beta / r_h**2) * (r - r_nucleus) / v)
+    expected = q / (4 * np.pi * r**2 * v) * np.exp(-(beta / r_h**2) * r / v)
     assert np.allclose(n, expected, rtol=1e-12)
-    assert np.isclose(n[0], q / (4 * np.pi * r[0] ** 2 * v[0]), rtol=1e-12)
+
+    # The exponent does not reset at the nucleus surface, so even the innermost
+    # cell is already (very slightly) attenuated below the free-outflow limit.
+    free_outflow = q / (4 * np.pi * r**2 * v)
+    assert np.all(n < free_outflow)
+    assert np.allclose(n / free_outflow, np.exp(-(beta / r_h**2) * r / v), rtol=1e-12)
+
+
+def test_density_attenuation_does_not_depend_on_r_nucleus():
+    """`r_nucleus` bounds the grid; it does not enter the attenuation."""
+
+    r = np.array([2.0e3, 5.0e5])
+    v = np.full_like(r, 700.0)
+    profile = DensityProfile()
+    common = dict(production_rate=1.0e28, heliocentric_distance=1.5)
+
+    assert np.allclose(
+        profile.evaluate(r, v, r_nucleus=1.0e3, **common),
+        profile.evaluate(r, v, r_nucleus=2.0e3, **common),
+        rtol=0.0,
+    )
 
 
 def test_density_rejects_zero_velocity():
