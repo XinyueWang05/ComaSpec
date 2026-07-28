@@ -48,7 +48,7 @@ ALL_MECHANISMS = [
 def test_einstein_relations():
     line = BuiltinLines.H2O_ORTHO_557
     assert np.isclose(line.B_ul, line.A_ul * c**2 / (2.0 * h * line.nu_ul**3), rtol=1e-12)
-    assert np.isclose(line.g_l * line.B_lu, line.g_u * line.B_ul, rtol=1e-12)
+    assert np.isclose(line.g_lower * line.B_lu, line.g_upper * line.B_ul, rtol=1e-12)
 
 
 def test_name_property():
@@ -72,19 +72,19 @@ def test_spontaneous_emission_is_a_ul_down_only():
     coma, molecule = make_coma(), Water()
     line = molecule.transitions[0]
     P = SpontaneousEmission().evaluate(coma=coma, molecule=molecule, radiation_field=None)
-    assert np.allclose(P[:, line.level_u, line.level_l], line.A_ul)
-    assert np.allclose(P[:, line.level_l, line.level_u], 0.0)
+    assert np.allclose(P[:, line.level_upper, line.level_lower], line.A_ul)
+    assert np.allclose(P[:, line.level_lower, line.level_upper], 0.0)
 
 
 def test_detailed_balance_water_water():
     coma, molecule = make_coma(t_gas=60.0), Water()
     line = molecule.transitions[0]
     P = WaterWaterCollision().evaluate(coma=coma, molecule=molecule, radiation_field=None)
-    c_ul = P[:, line.level_u, line.level_l]   # de-excitation
-    c_lu = P[:, line.level_l, line.level_u]   # excitation
+    c_ul = P[:, line.level_upper, line.level_lower]   # de-excitation
+    c_lu = P[:, line.level_lower, line.level_upper]   # excitation
     v_th = np.sqrt(8.0 * k_B * coma.gas_temperature / (np.pi * molecule.reduced_mass))
     expected_c_ul = coma.total_density * v_th * line.sigma_ul
-    expected = (line.g_u / line.g_l) * np.exp(-(line.E_u - line.E_l) / (k_B * coma.gas_temperature))
+    expected = (line.g_upper / line.g_lower) * np.exp(-(line.E_upper - line.E_lower) / (k_B * coma.gas_temperature))
     assert np.allclose(c_ul, expected_c_ul, rtol=1e-12)
     assert np.allclose(c_lu / c_ul, expected, rtol=1e-12)
 
@@ -96,8 +96,8 @@ def test_solar_pumping_uses_transition_coefficients():
     P = SolarPumping().evaluate(coma=coma, molecule=molecule, radiation_field=None)
     scale = coma.heliocentric_distance ** -2
 
-    assert np.allclose(P[:, line.level_l, line.level_u], line.pump_lu_1au * scale)
-    assert np.allclose(P[:, line.level_u, line.level_l], line.pump_ul_1au * scale)
+    assert np.allclose(P[:, line.level_lower, line.level_upper], line.pump_lu_1au * scale)
+    assert np.allclose(P[:, line.level_upper, line.level_lower], line.pump_ul_1au * scale)
 
 
 def test_omitting_mechanism_removes_only_its_rates():
@@ -122,7 +122,7 @@ def test_two_level_closed_form_matches_matrix_solve():
     builder = RateMatrixBuilder(mechanisms)
 
     P = builder.accumulate_rates(coma=coma, molecule=molecule, radiation_field=field)
-    l, u = line.level_l, line.level_u
+    l, u = line.level_lower, line.level_upper
     p_ul = P[:, u, l]   # u -> l
     p_lu = P[:, l, u]   # l -> u
     n_tot = coma.total_density

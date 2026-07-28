@@ -147,7 +147,7 @@ ComaRTS/
     └── Benchmarks/
 ```
 
-Python files and primary classes use PascalCase names, one primary class per file. Public methods, function parameters, and `coma` attributes use snake_case (`solve`, `evaluate`, `make_coma`, `coma.heliocentric_distance`). Abstract base classes take the plain domain name with no prefix (`RTSolver`, `FormalRTSolver`, `TransitionMechanism`, `Instrument`, `LineProfile`); concrete subclasses are named for what specializes them. Physical-quantity attributes follow literature symbols and may carry capitals (`nu_ul`, `A_ul`, `B_lu`, `g_u`, `E_l`, `level_l`) — that notation rule takes precedence over snake_case for physics symbols.
+Python files and primary classes use PascalCase names, one primary class per file. Public methods, function parameters, and `coma` attributes use snake_case (`solve`, `evaluate`, `make_coma`, `coma.heliocentric_distance`). Abstract base classes take the plain domain name with no prefix (`RTSolver`, `FormalRTSolver`, `TransitionMechanism`, `Instrument`, `LineProfile`); concrete subclasses are named for what specializes them. Physical-quantity attributes follow literature symbols and may carry capitals; per-level quantities spell the subscript out (`level_lower`, `g_upper`, `E_lower`, `n_upper`) while per-transition quantities keep the compact pair subscript (`nu_ul`, `A_ul`, `B_lu`) — that notation rule takes precedence over snake_case for physics symbols.
 
 ---
 
@@ -526,12 +526,12 @@ All transitions refer to level indices in the molecule's level array.
 A line transition owns:
 
 ```python
-level_l: int
-level_u: int
+level_lower: int
+level_upper: int
 frequency: float       # Hz
 A_ul: float             # s^-1
-g_l: float
-g_u: float
+g_lower: float
+g_upper: float
 mass: float   # kg
 line_profile: LineProfile
 ```
@@ -864,8 +864,8 @@ but the result metadata must report that finite-grid renormalization occurred.
 For transition `u -> l`, level densities are:
 
 ```python
-n_l = coma.population[:, line.level_l]
-n_u = coma.population[:, line.level_u]
+n_lower = coma.population[:, line.level_lower]
+n_upper = coma.population[:, line.level_upper]
 ```
 
 ## 9.1 Emissivity

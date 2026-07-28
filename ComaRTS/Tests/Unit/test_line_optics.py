@@ -36,17 +36,17 @@ def carbon_monoxide():
         transitions=[CO_115],
         mass=28.0 * u,
         reduced_mass=14.0 * u,
-        energies=[CO_115.E_l, CO_115.E_u],
-        degeneracies=[CO_115.g_l, CO_115.g_u],
+        energies=[CO_115.E_lower, CO_115.E_upper],
+        degeneracies=[CO_115.g_lower, CO_115.g_upper],
     )
 
 
-def make_coma(*, n_l, n_u, molecule, T=100.0, v=0.0, reverse=False):
+def make_coma(*, n_lower, n_upper, molecule, T=100.0, v=0.0, reverse=False):
     """Build a minimal validated `Coma` with prescribed level densities."""
 
     line = molecule.transitions[0]
-    lower = np.atleast_1d(np.asarray(n_l, dtype=np.float64))
-    upper = np.atleast_1d(np.asarray(n_u, dtype=np.float64))
+    lower = np.atleast_1d(np.asarray(n_lower, dtype=np.float64))
+    upper = np.atleast_1d(np.asarray(n_upper, dtype=np.float64))
     lower, upper = np.broadcast_arrays(lower, upper)
     ncell = lower.size
 
@@ -61,8 +61,8 @@ def make_coma(*, n_l, n_u, molecule, T=100.0, v=0.0, reverse=False):
     props[ITEL] = 100.0
 
     population = np.zeros((ncell, molecule.nlevel), dtype=np.float64)
-    population[:, line.level_l] = lower
-    population[:, line.level_u] = upper
+    population[:, line.level_lower] = lower
+    population[:, line.level_upper] = upper
 
     total = population.sum(axis=1)
     frac = np.zeros_like(population)
@@ -85,9 +85,9 @@ def make_coma(*, n_l, n_u, molecule, T=100.0, v=0.0, reverse=False):
     ).validate()
 
 
-def make_optics(*, n_l, n_u, molecule=None, T=100.0, v=0.0, sigma_v_turb=0.0, reverse=False):
+def make_optics(*, n_lower, n_upper, molecule=None, T=100.0, v=0.0, sigma_v_turb=0.0, reverse=False):
     molecule = Water() if molecule is None else molecule
-    coma = make_coma(n_l=n_l, n_u=n_u, molecule=molecule, T=T, v=v, reverse=reverse)
+    coma = make_coma(n_lower=n_lower, n_upper=n_upper, molecule=molecule, T=T, v=v, reverse=reverse)
     return LineOptics(
         coma=coma,
         molecule=molecule,
@@ -107,11 +107,11 @@ def _planck(line, temperature):
     return 2.0 * h * line.nu_ul**3 / c**2 / np.expm1(x)
 
 
-def _boltzmann_upper(line, temperature, n_l):
+def _boltzmann_upper(line, temperature, n_lower):
     """Upper-level density in LTE at ``temperature``."""
 
-    ratio = (line.g_u / line.g_l) * np.exp(-h * line.nu_ul / (k_B * temperature))
-    return np.asarray(n_l, dtype=np.float64) * ratio
+    ratio = (line.g_upper / line.g_lower) * np.exp(-h * line.nu_ul / (k_B * temperature))
+    return np.asarray(n_lower, dtype=np.float64) * ratio
 
 
 # --- construction from objects ----------------------------------------------
@@ -119,7 +119,7 @@ def _boltzmann_upper(line, temperature, n_l):
 
 def test_optics_is_built_from_sibling_objects():
     molecule = Water()
-    coma = make_coma(n_l=[1.0e8, 2.0e8], n_u=[1.0e7, 2.0e7], molecule=molecule)
+    coma = make_coma(n_lower=[1.0e8, 2.0e8], n_upper=[1.0e7, 2.0e7], molecule=molecule)
 
     optics = LineOptics(coma=coma, molecule=molecule, line=molecule.transitions[0])
 
@@ -132,7 +132,7 @@ def test_coma_carries_no_molecular_data():
     """The macroscopic state stays reusable across molecules (design spec 13.5)."""
 
     water = Water()
-    coma = make_coma(n_l=[1.0e8], n_u=[1.0e7], molecule=water)
+    coma = make_coma(n_lower=[1.0e8], n_upper=[1.0e7], molecule=water)
 
     assert not hasattr(coma, "molecule")
 
@@ -157,19 +157,19 @@ def test_line_holds_no_back_reference_to_its_molecule():
 def test_level_densities_are_read_from_the_coma_population():
     molecule = Water()
     line = molecule.transitions[0]
-    optics = make_optics(n_l=[1.0e8, 2.0e8], n_u=[1.0e7, 4.0e7], molecule=molecule)
+    optics = make_optics(n_lower=[1.0e8, 2.0e8], n_upper=[1.0e7, 4.0e7], molecule=molecule)
 
-    assert np.allclose(optics.n_l, optics.coma.population[:, line.level_l])
-    assert np.allclose(optics.n_u, optics.coma.population[:, line.level_u])
+    assert np.allclose(optics.n_lower, optics.coma.population[:, line.level_lower])
+    assert np.allclose(optics.n_upper, optics.coma.population[:, line.level_upper])
     # Updating the coma in place is reflected without rebuilding the optics.
-    optics.coma.population[:, line.level_u] = 5.0e7
-    assert np.allclose(optics.n_u, 5.0e7)
+    optics.coma.population[:, line.level_upper] = 5.0e7
+    assert np.allclose(optics.n_upper, 5.0e7)
 
 
 def test_missing_objects_are_rejected():
     molecule = Water()
     line = molecule.transitions[0]
-    coma = make_coma(n_l=[1.0e8], n_u=[1.0e7], molecule=molecule)
+    coma = make_coma(n_lower=[1.0e8], n_upper=[1.0e7], molecule=molecule)
 
     with pytest.raises(ValidationError, match="coma is required"):
         LineOptics(molecule=molecule, line=line)
@@ -182,7 +182,7 @@ def test_missing_objects_are_rejected():
 def test_molecule_without_a_mass_is_rejected():
     molecule = Water()
     line = molecule.transitions[0]
-    coma = make_coma(n_l=[1.0e8], n_u=[1.0e7], molecule=molecule)
+    coma = make_coma(n_lower=[1.0e8], n_upper=[1.0e7], molecule=molecule)
     molecule.mass = None
 
     with pytest.raises(ValidationError, match="molecule.mass is required"):
@@ -192,7 +192,7 @@ def test_molecule_without_a_mass_is_rejected():
 def test_line_profile_defaults_to_the_line_then_to_a_gaussian():
     molecule = Water()
     line = molecule.transitions[0]
-    coma = make_coma(n_l=[1.0e8], n_u=[1.0e7], molecule=molecule)
+    coma = make_coma(n_lower=[1.0e8], n_upper=[1.0e7], molecule=molecule)
 
     # No profile anywhere -> Gaussian fallback.
     assert isinstance(
@@ -220,10 +220,10 @@ def test_line_profile_defaults_to_the_line_then_to_a_gaussian():
 
 def test_line_levels_outside_the_coma_are_rejected():
     molecule = Water()
-    coma = make_coma(n_l=[1.0e8], n_u=[1.0e7], molecule=molecule)
+    coma = make_coma(n_lower=[1.0e8], n_upper=[1.0e7], molecule=molecule)
     coma.nlevel = 1
 
-    with pytest.raises(ValidationError, match="level_u=1 is out of range"):
+    with pytest.raises(ValidationError, match="level_upper=1 is out of range"):
         LineOptics(coma=coma, molecule=molecule, line=molecule.transitions[0])
 
 
@@ -231,7 +231,7 @@ def test_line_levels_outside_the_coma_are_rejected():
 
 
 def test_profile_is_gaussian_peak_for_a_static_layer():
-    optics = make_optics(n_l=[1.0e8], n_u=[1.0e7], T=100.0, v=0.0)
+    optics = make_optics(n_lower=[1.0e8], n_upper=[1.0e7], T=100.0, v=0.0)
     molecule = optics.molecule
     line = optics.line
 
@@ -245,8 +245,8 @@ def test_profile_is_gaussian_peak_for_a_static_layer():
 
 
 def test_profile_width_scales_as_sqrt_temperature():
-    cold = make_optics(n_l=[1.0e8], n_u=[1.0e7], T=25.0).profile()
-    hot = make_optics(n_l=[1.0e8], n_u=[1.0e7], T=100.0).profile()
+    cold = make_optics(n_lower=[1.0e8], n_upper=[1.0e7], T=25.0).profile()
+    hot = make_optics(n_lower=[1.0e8], n_upper=[1.0e7], T=100.0).profile()
 
     # phi_peak ~ 1/sigma_nu ~ 1/sqrt(T): a 4x temperature halves the peak.
     assert np.allclose(hot / cold, 0.5, rtol=1.0e-12)
@@ -257,11 +257,11 @@ def test_profile_center_shifts_with_the_layer_velocity():
 
     line = Water().transitions[0]
     velocity = 300.0
-    optics = make_optics(n_l=[1.0e8], n_u=[1.0e7], T=50.0, v=velocity)
+    optics = make_optics(n_lower=[1.0e8], n_upper=[1.0e7], T=50.0, v=velocity)
 
     at_rest_frequency = optics.profile()
     at_shifted_center = optics.profile(nu=line.nu_ul * (1.0 - velocity / c))
-    static = make_optics(n_l=[1.0e8], n_u=[1.0e7], T=50.0, v=0.0).profile()
+    static = make_optics(n_lower=[1.0e8], n_upper=[1.0e7], T=50.0, v=0.0).profile()
 
     assert at_rest_frequency[0] < static[0]
     assert np.allclose(at_shifted_center, static)
@@ -269,8 +269,8 @@ def test_profile_center_shifts_with_the_layer_velocity():
 
 def test_profile_varies_layer_by_layer_with_the_velocity_field():
     optics = make_optics(
-        n_l=[1.0e8, 1.0e8, 1.0e8],
-        n_u=[1.0e7, 1.0e7, 1.0e7],
+        n_lower=[1.0e8, 1.0e8, 1.0e8],
+        n_upper=[1.0e7, 1.0e7, 1.0e7],
         T=50.0,
         v=[0.0, 200.0, 600.0],
     )
@@ -286,11 +286,11 @@ def test_profile_varies_layer_by_layer_with_the_velocity_field():
 
 
 def test_emissivity_matches_definition():
-    optics = make_optics(n_l=[1.0e8, 2.0e8], n_u=[1.0e6, 2.5e5], v=[0.0, 150.0])
+    optics = make_optics(n_lower=[1.0e8, 2.0e8], n_upper=[1.0e6, 2.5e5], v=[0.0, 150.0])
 
     j_nu = optics.emissivity()
 
-    expected = _prefactor(optics.line) * optics.line.A_ul * optics.n_u * optics.profile()
+    expected = _prefactor(optics.line) * optics.line.A_ul * optics.n_upper * optics.profile()
     assert j_nu.shape == (2,)
     assert j_nu.dtype == np.float64
     assert j_nu.flags["C_CONTIGUOUS"]
@@ -299,8 +299,8 @@ def test_emissivity_matches_definition():
 
 def test_absorption_matches_definition():
     optics = make_optics(
-        n_l=[1.0e8, 2.0e8],
-        n_u=[1.0e7, 5.0e6],
+        n_lower=[1.0e8, 2.0e8],
+        n_upper=[1.0e7, 5.0e6],
         molecule=carbon_monoxide(),
         v=[0.0, 150.0],
     )
@@ -308,7 +308,7 @@ def test_absorption_matches_definition():
 
     alpha = optics.absorption()
 
-    kappa = optics.n_l * line.B_lu - optics.n_u * line.B_ul
+    kappa = optics.n_lower * line.B_lu - optics.n_upper * line.B_ul
     assert np.allclose(alpha, _prefactor(line) * kappa * optics.profile())
     assert alpha.dtype == np.float64
     assert alpha.flags["C_CONTIGUOUS"]
@@ -317,10 +317,10 @@ def test_absorption_matches_definition():
 def test_all_layers_are_evaluated_in_one_vectorized_pass():
     ncell = 64
     rng = np.random.default_rng(7)
-    n_l = rng.uniform(1.0e6, 1.0e9, ncell)
+    n_lower = rng.uniform(1.0e6, 1.0e9, ncell)
     optics = make_optics(
-        n_l=n_l,
-        n_u=0.1 * n_l,
+        n_lower=n_lower,
+        n_upper=0.1 * n_lower,
         T=rng.uniform(20.0, 200.0, ncell),
         v=rng.uniform(0.0, 500.0, ncell),
     )
@@ -335,7 +335,7 @@ def test_all_layers_are_evaluated_in_one_vectorized_pass():
 
 
 def test_frequency_array_adds_a_trailing_bin_axis():
-    optics = make_optics(n_l=[1.0e8] * 3, n_u=[1.0e7] * 3, v=[0.0, 200.0, 400.0])
+    optics = make_optics(n_lower=[1.0e8] * 3, n_upper=[1.0e7] * 3, v=[0.0, 200.0, 400.0])
     nu = optics.line.nu_ul * (1.0 + np.linspace(-2.0e-6, 2.0e-6, 5))
 
     phi = optics.profile(nu=nu)
@@ -354,7 +354,7 @@ def test_frequency_array_adds_a_trailing_bin_axis():
 
 
 def test_population_inversion_gives_negative_opacity_unclipped():
-    optics = make_optics(n_l=[1.0e5], n_u=[1.0e9], molecule=carbon_monoxide())
+    optics = make_optics(n_lower=[1.0e5], n_upper=[1.0e9], molecule=carbon_monoxide())
     line = optics.line
 
     kappa = optics.opacity_coefficient()
@@ -367,15 +367,15 @@ def test_population_inversion_gives_negative_opacity_unclipped():
     assert not source.any_degenerate
     # Exactly the raw definition — no clamping at zero.
     assert np.isclose(
-        kappa[0], optics.n_l[0] * line.B_lu - optics.n_u[0] * line.B_ul, rtol=1e-14
+        kappa[0], optics.n_lower[0] * line.B_lu - optics.n_upper[0] * line.B_ul, rtol=1e-14
     )
     assert np.isclose(alpha[0], _prefactor(line) * kappa[0] * optics.profile()[0], rtol=1e-14)
 
 
 def test_mixed_inversion_across_layers_keeps_both_signs():
     optics = make_optics(
-        n_l=[1.0e9, 1.0e5, 1.0e8],
-        n_u=[1.0e5, 1.0e9, 1.0e6],
+        n_lower=[1.0e9, 1.0e5, 1.0e8],
+        n_upper=[1.0e5, 1.0e9, 1.0e6],
         molecule=carbon_monoxide(),
     )
 
@@ -390,7 +390,7 @@ def test_mixed_inversion_across_layers_keeps_both_signs():
 
 
 def test_tau_is_zero_at_the_outermost_layer():
-    optics = make_optics(n_l=[1.0e8] * 5, n_u=[1.0e7] * 5)
+    optics = make_optics(n_lower=[1.0e8] * 5, n_upper=[1.0e7] * 5)
 
     tau = optics.tau()
 
@@ -403,7 +403,7 @@ def test_tau_is_zero_at_the_outermost_layer():
 def test_tau_accumulates_inward_over_shell_widths():
     """A uniform slab gives tau = alpha times the path outside each layer."""
 
-    optics = make_optics(n_l=[1.0e8] * 4, n_u=[1.0e7] * 4)
+    optics = make_optics(n_lower=[1.0e8] * 4, n_upper=[1.0e7] * 4)
     coma = optics.coma
     alpha = np.full(coma.ncell, 3.0e-7)
 
@@ -421,7 +421,7 @@ def test_tau_accumulates_inward_over_shell_widths():
 
 
 def test_tau_is_independent_of_stored_grid_order():
-    kwargs = dict(n_l=[1.0e8, 2.0e8, 3.0e8, 4.0e8], n_u=[1.0e7, 2.0e7, 3.0e7, 4.0e7])
+    kwargs = dict(n_lower=[1.0e8, 2.0e8, 3.0e8, 4.0e8], n_upper=[1.0e7, 2.0e7, 3.0e7, 4.0e7])
     forward = make_optics(**kwargs)
     reversed_grid = make_optics(reverse=True, **kwargs)
 
@@ -435,7 +435,7 @@ def test_tau_is_independent_of_stored_grid_order():
 
 
 def test_tau_supports_a_trailing_bin_axis():
-    optics = make_optics(n_l=[1.0e8] * 3, n_u=[1.0e7] * 3, v=[0.0, 200.0, 400.0])
+    optics = make_optics(n_lower=[1.0e8] * 3, n_upper=[1.0e7] * 3, v=[0.0, 200.0, 400.0])
     nu = optics.line.nu_ul * (1.0 + np.linspace(-2.0e-6, 2.0e-6, 5))
 
     tau = optics.tau(nu=nu)
@@ -448,13 +448,13 @@ def test_tau_supports_a_trailing_bin_axis():
 
 
 def test_tau_defaults_to_the_absorption_at_nu_ul():
-    optics = make_optics(n_l=[1.0e8] * 3, n_u=[1.0e7] * 3)
+    optics = make_optics(n_lower=[1.0e8] * 3, n_upper=[1.0e7] * 3)
 
     assert np.allclose(optics.tau(), optics.tau(alpha=optics.absorption()))
 
 
 def test_tau_rejects_an_alpha_without_the_layer_axis():
-    optics = make_optics(n_l=[1.0e8] * 3, n_u=[1.0e7] * 3)
+    optics = make_optics(n_lower=[1.0e8] * 3, n_upper=[1.0e7] * 3)
 
     with pytest.raises(ValidationError, match="ncell=3 as its first dimension"):
         optics.tau(alpha=np.ones(4))
@@ -466,7 +466,7 @@ def test_tau_is_negative_under_inversion():
     """Inverted layers subtract optical depth rather than being clipped."""
 
     optics = make_optics(
-        n_l=[1.0e5] * 3, n_u=[1.0e9] * 3, molecule=carbon_monoxide()
+        n_lower=[1.0e5] * 3, n_upper=[1.0e9] * 3, molecule=carbon_monoxide()
     )
 
     tau = optics.tau()
@@ -480,7 +480,7 @@ def test_tau_is_negative_under_inversion():
 
 def test_source_function_equals_emissivity_over_absorption():
     optics = make_optics(
-        n_l=[1.0e8, 3.0e8], n_u=[2.0e7, 1.0e7], molecule=carbon_monoxide()
+        n_lower=[1.0e8, 3.0e8], n_upper=[2.0e7, 1.0e7], molecule=carbon_monoxide()
     )
 
     source = optics.source_function()
@@ -491,8 +491,8 @@ def test_source_function_equals_emissivity_over_absorption():
 
 def test_source_function_is_profile_independent():
     optics = make_optics(
-        n_l=[1.0e8, 3.0e8],
-        n_u=[2.0e7, 1.0e7],
+        n_lower=[1.0e8, 3.0e8],
+        n_upper=[2.0e7, 1.0e7],
         molecule=carbon_monoxide(),
         v=[0.0, 400.0],
     )
@@ -514,10 +514,10 @@ def test_source_function_lte_limit_is_planck(temperature):
 
     for molecule in (Water(), carbon_monoxide()):
         line = molecule.transitions[0]
-        n_l = np.array([4.2e8])
+        n_lower = np.array([4.2e8])
         optics = make_optics(
-            n_l=n_l,
-            n_u=_boltzmann_upper(line, temperature, n_l),
+            n_lower=n_lower,
+            n_upper=_boltzmann_upper(line, temperature, n_lower),
             molecule=molecule,
             T=temperature,
         )
@@ -530,9 +530,9 @@ def test_source_function_lte_limit_is_planck(temperature):
 
 def test_source_function_increases_with_excitation():
     line = Water().transitions[0]
-    n_l = np.array([1.0e8])
-    cold = make_optics(n_l=n_l, n_u=_boltzmann_upper(line, 20.0, n_l)).source_function()
-    hot = make_optics(n_l=n_l, n_u=_boltzmann_upper(line, 200.0, n_l)).source_function()
+    n_lower = np.array([1.0e8])
+    cold = make_optics(n_lower=n_lower, n_upper=_boltzmann_upper(line, 20.0, n_lower)).source_function()
+    hot = make_optics(n_lower=n_lower, n_upper=_boltzmann_upper(line, 200.0, n_lower)).source_function()
 
     assert np.all(cold.value < hot.value)
     assert np.all(cold.value > 0.0)
@@ -543,10 +543,10 @@ def test_source_function_increases_with_excitation():
 
 def test_source_function_at_exactly_zero_opacity_is_filled_and_flagged():
     line = CO_115
-    n_l = np.array([1.0e8])
-    # n_l B_lu == n_u B_ul  =>  kappa == 0.
+    n_lower = np.array([1.0e8])
+    # n_lower B_lu == n_upper B_ul  =>  kappa == 0.
     optics = make_optics(
-        n_l=n_l, n_u=n_l * (line.B_lu / line.B_ul), molecule=carbon_monoxide()
+        n_lower=n_lower, n_upper=n_lower * (line.B_lu / line.B_ul), molecule=carbon_monoxide()
     )
 
     source = optics.source_function(fill=0.0)
@@ -562,11 +562,11 @@ def test_source_function_near_zero_opacity_is_finite_and_warning_free():
     """A kappa lost to cancellation must not leak inf/NaN or a numpy warning."""
 
     line = CO_115
-    n_l = np.array([1.0e8, 1.0e8, 1.0e8])
-    balanced = n_l[0] * (line.B_lu / line.B_ul)
+    n_lower = np.array([1.0e8, 1.0e8, 1.0e8])
+    balanced = n_lower[0] * (line.B_lu / line.B_ul)
     # Exact balance; 1e-15 relative imbalance (below the floor); 1e-3 (resolvable).
-    n_u = np.array([balanced, balanced * (1.0 - 1.0e-15), balanced * (1.0 - 1.0e-3)])
-    optics = make_optics(n_l=n_l, n_u=n_u, molecule=carbon_monoxide())
+    n_upper = np.array([balanced, balanced * (1.0 - 1.0e-15), balanced * (1.0 - 1.0e-3)])
+    optics = make_optics(n_lower=n_lower, n_upper=n_upper, molecule=carbon_monoxide())
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -577,11 +577,11 @@ def test_source_function_near_zero_opacity_is_finite_and_warning_free():
     assert source.degenerate[1]
     assert not source.degenerate[2]
     assert source.value[2] > 0.0
-    assert np.isclose(source.value[2], line.A_ul * optics.n_u[2] / source.kappa[2])
+    assert np.isclose(source.value[2], line.A_ul * optics.n_upper[2] / source.kappa[2])
 
 
 def test_source_function_empty_layer_is_degenerate_not_nan():
-    optics = make_optics(n_l=[0.0, 1.0e8], n_u=[0.0, 1.0e7])
+    optics = make_optics(n_lower=[0.0, 1.0e8], n_upper=[0.0, 1.0e7])
 
     source = optics.source_function()
 
@@ -592,10 +592,10 @@ def test_source_function_empty_layer_is_degenerate_not_nan():
 
 def test_source_function_rtol_controls_the_degeneracy_floor():
     line = CO_115
-    n_l = np.array([1.0e8])
+    n_lower = np.array([1.0e8])
     optics = make_optics(
-        n_l=n_l,
-        n_u=n_l * (line.B_lu / line.B_ul) * (1.0 - 1.0e-6),
+        n_lower=n_lower,
+        n_upper=n_lower * (line.B_lu / line.B_ul) * (1.0 - 1.0e-6),
         molecule=carbon_monoxide(),
     )
 
@@ -608,7 +608,7 @@ def test_source_function_rtol_controls_the_degeneracy_floor():
 
 
 def test_source_function_rejects_nonfinite_policy_arguments():
-    optics = make_optics(n_l=[1.0e8], n_u=[1.0e7])
+    optics = make_optics(n_lower=[1.0e8], n_upper=[1.0e7])
 
     with pytest.raises(ValidationError, match="rtol"):
         optics.source_function(rtol=-1.0)
@@ -623,10 +623,10 @@ def test_excitation_temperature_recovers_the_kinetic_temperature_at_lte():
     molecule = carbon_monoxide()
     line = molecule.transitions[0]
     temperature = 75.0
-    n_l = np.array([4.2e8])
+    n_lower = np.array([4.2e8])
     optics = make_optics(
-        n_l=n_l,
-        n_u=_boltzmann_upper(line, temperature, n_l),
+        n_lower=n_lower,
+        n_upper=_boltzmann_upper(line, temperature, n_lower),
         molecule=molecule,
         T=temperature,
     )
@@ -637,7 +637,7 @@ def test_excitation_temperature_recovers_the_kinetic_temperature_at_lte():
 
 
 def test_excitation_temperature_is_negative_under_inversion():
-    optics = make_optics(n_l=[1.0e6], n_u=[1.0e9], molecule=carbon_monoxide())
+    optics = make_optics(n_lower=[1.0e6], n_upper=[1.0e9], molecule=carbon_monoxide())
 
     assert optics.excitation_temperature()[0] < 0.0
 
@@ -646,8 +646,8 @@ def test_excitation_temperature_limits_are_reported_without_warnings():
     line = CO_115
     # Empty upper level; equal excitation per g; empty layer.
     optics = make_optics(
-        n_l=[1.0e8, 1.0e8, 0.0],
-        n_u=[0.0, 1.0e8 * line.g_u / line.g_l, 0.0],
+        n_lower=[1.0e8, 1.0e8, 0.0],
+        n_upper=[0.0, 1.0e8 * line.g_upper / line.g_lower, 0.0],
         molecule=carbon_monoxide(),
     )
 
@@ -663,7 +663,7 @@ def test_excitation_temperature_limits_are_reported_without_warnings():
 def test_excitation_temperature_and_source_function_agree_via_planck():
     """S = B_nu(T_ex) for any populations — the two diagnostics are consistent."""
 
-    optics = make_optics(n_l=[1.0e8, 5.0e7], n_u=[3.0e7, 4.0e7])
+    optics = make_optics(n_lower=[1.0e8, 5.0e7], n_upper=[3.0e7, 4.0e7])
 
     t_ex = optics.excitation_temperature()
     source = optics.source_function()
@@ -676,8 +676,8 @@ def test_excitation_temperature_and_source_function_agree_via_planck():
 
 def test_evaluate_bundle_matches_the_individual_methods():
     optics = make_optics(
-        n_l=[1.0e8, 2.0e8],
-        n_u=[1.0e7, 5.0e6],
+        n_lower=[1.0e8, 2.0e8],
+        n_upper=[1.0e7, 5.0e6],
         molecule=carbon_monoxide(),
         v=[0.0, 250.0],
     )

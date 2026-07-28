@@ -69,11 +69,11 @@ def main():
     coma.population[:] = np.linalg.solve(M, rhs)
     coma.population_to_fraction()
 
-    # Excitation temperature per cell: n_u/n_l = (g_u/g_l) exp(-h nu / k T_ex).
+    # Excitation temperature per cell: n_upper/n_lower = (g_upper/g_lower) exp(-h nu / k T_ex).
     line = molecule.transitions[0]
-    lo, up = line.level_l, line.level_u
-    n_l, n_u = coma.population[:, lo], coma.population[:, up]
-    T_ex = (h * line.nu_ul / k_B) / np.log((n_l * line.g_u) / (n_u * line.g_l))
+    lo, up = line.level_lower, line.level_upper
+    n_lower, n_upper = coma.population[:, lo], coma.population[:, up]
+    T_ex = (h * line.nu_ul / k_B) / np.log((n_lower * line.g_upper) / (n_upper * line.g_lower))
 
     print(f"line: {line.name}   nu_ul = {line.nu_ul / 1e9:.3f} GHz   A_ul = {line.A_ul:.3e} s^-1")
     print("mechanisms:", ", ".join(type(m).__name__ for m in mechanisms))

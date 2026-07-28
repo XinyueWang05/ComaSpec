@@ -1,7 +1,7 @@
 """`MolecularLine` — the universal, source-agnostic radiative-transition object.
 
-Fields use literature symbols (`nu_ul`, `A_ul`, `B_ul`, `B_lu`, `g_l`, `g_u`,
-`E_l`, `E_u`, `level_l`, `level_u`). Transition-specific neutral-collision and
+Fields use literature symbols (`nu_ul`, `A_ul`, `B_ul`, `B_lu`, `g_lower`, `g_upper`,
+`E_lower`, `E_upper`, `level_lower`, `level_upper`). Transition-specific neutral-collision and
 solar-pumping coefficients live on the line as `sigma_ul`, `pump_lu_1au`, and
 `pump_ul_1au`. `B_ul`/`B_lu` are derived from `A_ul` and level data if not
 supplied. A read-only `name` property `species:label` identifies the line in
@@ -16,8 +16,8 @@ from ..Utils.Constants import c, h
 from ..Utils.Validation import ValidationError
 
 _REQUIRED = (
-    "species", "label", "nu_ul", "A_ul", "level_l", "level_u",
-    "g_l", "g_u", "E_l", "E_u",
+    "species", "label", "nu_ul", "A_ul", "level_lower", "level_upper",
+    "g_lower", "g_upper", "E_lower", "E_upper",
 )
 
 _DISALLOWED = {
@@ -28,14 +28,10 @@ _DISALLOWED = {
     "Aul",
     "B21",
     "B12",
-    "lower",
-    "upper",
     "lowerLevel",
     "upperLevel",
     "gLower",
     "gUpper",
-    "E_lower",
-    "E_upper",
     "mass",
     "molecular_mass",
     "molecularMass",
@@ -51,12 +47,12 @@ class MolecularLine:
         label=None,
         nu_ul=None,
         A_ul=None,
-        level_l=None,
-        level_u=None,
-        g_l=None,
-        g_u=None,
-        E_l=None,
-        E_u=None,
+        level_lower=None,
+        level_upper=None,
+        g_lower=None,
+        g_upper=None,
+        E_lower=None,
+        E_upper=None,
         sigma_ul=0.0,
         pump_lu_1au=0.0,
         pump_ul_1au=0.0,
@@ -80,12 +76,12 @@ class MolecularLine:
                 "label": label,
                 "nu_ul": nu_ul,
                 "A_ul": A_ul,
-                "level_l": level_l,
-                "level_u": level_u,
-                "g_l": g_l,
-                "g_u": g_u,
-                "E_l": E_l,
-                "E_u": E_u,
+                "level_lower": level_lower,
+                "level_upper": level_upper,
+                "g_lower": g_lower,
+                "g_upper": g_upper,
+                "E_lower": E_lower,
+                "E_upper": E_upper,
             }.items()
             if value is None
         ]
@@ -97,12 +93,12 @@ class MolecularLine:
         self.label = label
         self.nu_ul = float(nu_ul)
         self.A_ul = float(A_ul)
-        self.level_l = int(level_l)
-        self.level_u = int(level_u)
-        self.g_l = float(g_l)
-        self.g_u = float(g_u)
-        self.E_l = float(E_l)
-        self.E_u = float(E_u)
+        self.level_lower = int(level_lower)
+        self.level_upper = int(level_upper)
+        self.g_lower = float(g_lower)
+        self.g_upper = float(g_upper)
+        self.E_lower = float(E_lower)
+        self.E_upper = float(E_upper)
         self.sigma_ul = float(sigma_ul)
         self.pump_lu_1au = float(pump_lu_1au)
         self.pump_ul_1au = float(pump_ul_1au)
@@ -115,7 +111,7 @@ class MolecularLine:
         self.B_lu = (
             float(B_lu)
             if B_lu is not None
-            else (self.g_u / self.g_l) * self.B_ul
+            else (self.g_upper / self.g_lower) * self.B_ul
         )
         self._validate()
 
@@ -127,7 +123,7 @@ class MolecularLine:
             raise ValidationError("label must be non-empty")
         self.label = str(self.label)
         for field in (
-            "nu_ul", "A_ul", "g_l", "g_u", "E_l", "E_u", "B_ul", "B_lu",
+            "nu_ul", "A_ul", "g_lower", "g_upper", "E_lower", "E_upper", "B_ul", "B_lu",
             "sigma_ul", "pump_lu_1au", "pump_ul_1au",
         ):
             if not np.isfinite(getattr(self, field)):
@@ -136,7 +132,7 @@ class MolecularLine:
             raise ValidationError("nu_ul must be positive")
         if self.A_ul <= 0.0:
             raise ValidationError("A_ul must be positive")
-        if self.g_l <= 0.0 or self.g_u <= 0.0:
+        if self.g_lower <= 0.0 or self.g_upper <= 0.0:
             raise ValidationError("degeneracies must be positive")
         if self.B_ul <= 0.0 or self.B_lu <= 0.0:
             raise ValidationError("Einstein B coefficients must be positive")
@@ -144,11 +140,11 @@ class MolecularLine:
             raise ValidationError("sigma_ul must be non-negative")
         if self.pump_lu_1au < 0.0 or self.pump_ul_1au < 0.0:
             raise ValidationError("solar pumping coefficients must be non-negative")
-        if self.level_l < 0 or self.level_u < 0 or self.level_l == self.level_u:
+        if self.level_lower < 0 or self.level_upper < 0 or self.level_lower == self.level_upper:
             raise ValidationError("level indices must be distinct and non-negative")
-        if self.E_u <= self.E_l:
-            raise ValidationError("E_u must be greater than E_l")
-        if not np.isclose(self.g_l * self.B_lu, self.g_u * self.B_ul, rtol=1.0e-12):
+        if self.E_upper <= self.E_lower:
+            raise ValidationError("E_upper must be greater than E_lower")
+        if not np.isclose(self.g_lower * self.B_lu, self.g_upper * self.B_ul, rtol=1.0e-12):
             raise ValidationError("B coefficients violate detailed balance")
 
     @property

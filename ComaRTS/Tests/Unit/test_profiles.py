@@ -147,9 +147,9 @@ def test_lte_initializer_recovers_boltzmann():
         ncell=5, r_nucleus=1e3, r_outer=1e6, production_rate=1e28,
         heliocentric_distance=1.5, nlevel=2, molecule=molecule)
     line = molecule.transitions[0]
-    lo, up = line.level_l, line.level_u
+    lo, up = line.level_lower, line.level_upper
     ratio = coma.frac[:, up] / coma.frac[:, lo]
-    expected = (line.g_u / line.g_l) * np.exp(-(line.E_u - line.E_l) / (k_B * coma.gas_temperature))
+    expected = (line.g_upper / line.g_lower) * np.exp(-(line.E_upper - line.E_lower) / (k_B * coma.gas_temperature))
     assert np.allclose(ratio, expected, rtol=1e-12)
     assert np.allclose(coma.frac.sum(axis=1), 1.0)
     assert np.allclose(coma.population.sum(axis=1), coma.props[IDEN])

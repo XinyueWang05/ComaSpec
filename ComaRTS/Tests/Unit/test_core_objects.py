@@ -16,8 +16,8 @@ def test_molecule_owns_levels_transitions_defaults_and_metadata():
     metadata = {"source": "unit-test"}
     molecule = Molecule(
         name="ortho-H2O",
-        energies=[line.E_l, line.E_u],
-        degeneracies=[line.g_l, line.g_u],
+        energies=[line.E_lower, line.E_upper],
+        degeneracies=[line.g_lower, line.g_upper],
         transitions=[line],
         mass=m_h2o,
         reduced_mass=m_h2o / 2.0,

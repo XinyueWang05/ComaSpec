@@ -20,23 +20,23 @@ class Water(Molecule):
         line = BuiltinLines.H2O_ORTHO_557
         levels = [
             EnergyLevel(
-                index=line.level_l,
+                index=line.level_lower,
                 label="1_01",
-                energy=line.E_l,
-                degeneracy=line.g_l,
+                energy=line.E_lower,
+                degeneracy=line.g_lower,
             ),
             EnergyLevel(
-                index=line.level_u,
+                index=line.level_upper,
                 label="1_10",
-                energy=line.E_u,
-                degeneracy=line.g_u,
+                energy=line.E_upper,
+                degeneracy=line.g_upper,
             ),
         ]
         collisions = [
             CollisionData(
                 partner="H2O",
-                level_u=line.level_u,
-                level_l=line.level_l,
+                level_upper=line.level_upper,
+                level_lower=line.level_lower,
                 temperatures=[20.0, 50.0, 100.0, 200.0],
                 k_ul=[1.0e-16, 1.2e-16, 1.6e-16, 2.2e-16],
                 source="builtin",
@@ -44,8 +44,8 @@ class Water(Molecule):
         ]
         super().__init__(
             name="ortho-H2O",
-            energies=[line.E_l, line.E_u],
-            degeneracies=[line.g_l, line.g_u],
+            energies=[line.E_lower, line.E_upper],
+            degeneracies=[line.g_lower, line.g_upper],
             transitions=[line],
             levels=levels,
             collision_datasets=collisions,

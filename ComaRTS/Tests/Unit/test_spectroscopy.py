@@ -34,12 +34,12 @@ def assert_equivalent_line(left, right):
         "A_ul",
         "B_ul",
         "B_lu",
-        "level_l",
-        "level_u",
-        "g_l",
-        "g_u",
-        "E_l",
-        "E_u",
+        "level_lower",
+        "level_upper",
+        "g_lower",
+        "g_upper",
+        "E_lower",
+        "E_upper",
         "sigma_ul",
         "pump_lu_1au",
         "pump_ul_1au",
@@ -71,12 +71,12 @@ def test_molecular_line_uses_literature_symbol_fields():
         label="1_10-1_01",
         nu_ul=556.9359877e9,
         A_ul=3.497e-3,
-        level_l=0,
-        level_u=1,
-        g_l=9.0,
-        g_u=9.0,
-        E_l=0.0,
-        E_u=h * 556.9359877e9,
+        level_lower=0,
+        level_upper=1,
+        g_lower=9.0,
+        g_upper=9.0,
+        E_lower=0.0,
+        E_upper=h * 556.9359877e9,
         sigma_ul=2.924e-18,
         pump_lu_1au=1.654e-5,
         pump_ul_1au=1.423e-5,
@@ -84,12 +84,12 @@ def test_molecular_line_uses_literature_symbol_fields():
 
     assert line.nu_ul == 556.9359877e9
     assert line.A_ul == 3.497e-3
-    assert line.level_l == 0
-    assert line.level_u == 1
-    assert line.g_l == 9.0
-    assert line.g_u == 9.0
-    assert line.E_l == 0.0
-    assert line.E_u == h * line.nu_ul
+    assert line.level_lower == 0
+    assert line.level_upper == 1
+    assert line.g_lower == 9.0
+    assert line.g_upper == 9.0
+    assert line.E_lower == 0.0
+    assert line.E_upper == h * line.nu_ul
     assert line.sigma_ul == 2.924e-18
     assert line.pump_lu_1au == 1.654e-5
     assert line.pump_ul_1au == 1.423e-5
@@ -101,17 +101,17 @@ def test_molecular_line_uses_literature_symbol_fields():
 
 
 def test_molecular_line_rejects_missing_and_non_notational_fields():
-    with pytest.raises(ValidationError, match="missing required.*E_u"):
+    with pytest.raises(ValidationError, match="missing required.*E_upper"):
         MolecularLine(
             species="CO",
             label="1-0",
             nu_ul=115.2712018e9,
             A_ul=7.203e-8,
-            level_l=0,
-            level_u=1,
-            g_l=1.0,
-            g_u=3.0,
-            E_l=0.0,
+            level_lower=0,
+            level_upper=1,
+            g_lower=1.0,
+            g_upper=3.0,
+            E_lower=0.0,
         )
 
     with pytest.raises(ValidationError, match="non-notational.*frequency_hz"):
@@ -120,12 +120,12 @@ def test_molecular_line_rejects_missing_and_non_notational_fields():
             label="1-0",
             frequency_hz=115.2712018e9,
             A_ul=7.203e-8,
-            level_l=0,
-            level_u=1,
-            g_l=1.0,
-            g_u=3.0,
-            E_l=0.0,
-            E_u=h * 115.2712018e9,
+            level_lower=0,
+            level_upper=1,
+            g_lower=1.0,
+            g_upper=3.0,
+            E_lower=0.0,
+            E_upper=h * 115.2712018e9,
         )
 
     with pytest.raises(ValidationError, match="non-notational.*mass"):
@@ -134,12 +134,12 @@ def test_molecular_line_rejects_missing_and_non_notational_fields():
             label="1-0",
             nu_ul=115.2712018e9,
             A_ul=7.203e-8,
-            level_l=0,
-            level_u=1,
-            g_l=1.0,
-            g_u=3.0,
-            E_l=0.0,
-            E_u=h * 115.2712018e9,
+            level_lower=0,
+            level_upper=1,
+            g_lower=1.0,
+            g_upper=3.0,
+            E_lower=0.0,
+            E_upper=h * 115.2712018e9,
             mass=28.0,
         )
 
@@ -156,7 +156,7 @@ def test_einstein_b_coefficients_are_derived_from_a_ul():
     line = H2O_ORTHO_557
 
     assert np.isclose(line.B_ul, line.A_ul * c**2 / (2.0 * h * line.nu_ul**3))
-    assert np.isclose(line.g_l * line.B_lu, line.g_u * line.B_ul)
+    assert np.isclose(line.g_lower * line.B_lu, line.g_upper * line.B_ul)
 
 
 def test_builtin_lines_are_ready_made_attributes_and_constants():
@@ -191,8 +191,8 @@ def test_collision_data_interpolates_and_applies_detailed_balance():
     line = H2O_ORTHO_557
     collisions = CollisionData(
         partner="H2O",
-        level_u=line.level_u,
-        level_l=line.level_l,
+        level_upper=line.level_upper,
+        level_lower=line.level_lower,
         temperatures=[20.0, 100.0, 200.0],
         k_ul=[1.0e-16, 2.0e-16, 4.0e-16],
     )
@@ -200,8 +200,8 @@ def test_collision_data_interpolates_and_applies_detailed_balance():
     T = np.array([60.0, 150.0])
     k_ul = collisions.deexcitation_rate(T)
     expected_k_ul = np.array([1.5e-16, 3.0e-16])
-    expected_k_lu = expected_k_ul * (line.g_u / line.g_l) * np.exp(
-        -(line.E_u - line.E_l) / (k_B * T)
+    expected_k_lu = expected_k_ul * (line.g_upper / line.g_lower) * np.exp(
+        -(line.E_upper - line.E_lower) / (k_B * T)
     )
 
     assert np.allclose(k_ul, expected_k_ul)
@@ -217,8 +217,8 @@ def test_water_is_a_molecule_owning_levels_transitions_and_collisions():
     assert water.mass == m_h2o
     assert water.reduced_mass == m_h2o / 2.0
     assert [level.index for level in water.levels] == [0, 1]
-    assert np.allclose(water.energies, [line.E_l, line.E_u])
-    assert np.allclose(water.degeneracies, [line.g_l, line.g_u])
+    assert np.allclose(water.energies, [line.E_lower, line.E_upper])
+    assert np.allclose(water.degeneracies, [line.g_lower, line.g_upper])
     assert water.transitions == [line]
     assert water.get_transition("1_10-1_01") is line
     assert water.collision_datasets

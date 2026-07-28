@@ -58,7 +58,7 @@ class Molecule:
             raise ValidationError("degeneracies must be finite and positive")
         self.transitions = list(transitions)
         for line in self.transitions:
-            if line.level_l >= self.energies.size or line.level_u >= self.energies.size:
+            if line.level_lower >= self.energies.size or line.level_upper >= self.energies.size:
                 raise ValidationError("transition level index is out of bounds")
         self.collision_datasets = (
             [] if collision_datasets is None else list(collision_datasets)

@@ -15,8 +15,8 @@ class CollisionData:
         self,
         *,
         partner,
-        level_u,
-        level_l,
+        level_upper,
+        level_lower,
         temperatures,
         k_ul,
         source=None,
@@ -25,9 +25,9 @@ class CollisionData:
         if not partner:
             raise ValidationError("partner must be non-empty")
         self.partner = str(partner)
-        self.level_u = int(level_u)
-        self.level_l = int(level_l)
-        if self.level_u < 0 or self.level_l < 0 or self.level_u == self.level_l:
+        self.level_upper = int(level_upper)
+        self.level_lower = int(level_lower)
+        if self.level_upper < 0 or self.level_lower < 0 or self.level_upper == self.level_lower:
             raise ValidationError("level indices must be distinct and non-negative")
         self.temperatures = as_float64_c(temperatures, name="temperatures", ndim=1)
         self.k_ul = as_float64_c(k_ul, name="k_ul", shape=self.temperatures.shape)
@@ -53,8 +53,8 @@ class CollisionData:
         """Detailed-balance excitation coefficient for a matching line."""
         k_ul = self.deexcitation_rate(temperature)
         T = np.asarray(temperature, dtype=np.float64)
-        delta_E = line.E_u - line.E_l
-        return k_ul * (line.g_u / line.g_l) * np.exp(-delta_E / (k_B * T))
+        delta_E = line.E_upper - line.E_lower
+        return k_ul * (line.g_upper / line.g_lower) * np.exp(-delta_E / (k_B * T))
 
 
 __all__ = ["CollisionData"]
