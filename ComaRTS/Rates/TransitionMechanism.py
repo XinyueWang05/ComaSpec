@@ -1,10 +1,39 @@
-"""Base class for excitation mechanisms.
+"""Base class for excitation mechanisms — one class, one physical process.
 
-Design rule: a mechanism takes **no physical parameters** — only the physical
-objects `coma`, `molecule`, and (optionally) `radiation_field`. Everything it
-needs is read from those objects. `evaluate` returns the off-diagonal transition
-rates it contributes, `P (ncell, nlevel, nlevel)`, where `P[c, i, j]` is the rate
-from level `i` to level `j` in s^-1.
+A mechanism is constructed with **no arguments** and evaluated through one
+uniform keyword-only call::
+
+    rates = SpontaneousEmission().evaluate(
+        coma=coma, molecule=molecule, radiation_field=radiation_field
+    )
+
+Everything a mechanism needs comes from those objects (and from its own
+internal model): never from constructor arguments, loose arrays, or config
+flags. `WaterWaterCollision` reads `coma.props[IDEN]`/`props[ITEMP]`,
+`molecule.reduced_mass` and each `line.sigma_ul`; `WaterElectronCollision`
+reads `coma.props[IELE]`/`props[ITEL]`; `SolarPumping` reads
+`coma.heliocentric_distance` and each line's `pump_*_1au`; the radiative
+mechanisms read `radiation_field.jBar`. `radiation_field` is always passed —
+mechanisms that do not use it simply ignore it — so the active physics can be
+written as a plain list and every element called the same way.
+
+**Contract.** `evaluate` returns the *pair rates* it contributes,
+
+    ``P (ncell, nlevel, nlevel)``, ``P[c, i, j]`` = rate ``i -> j`` in cell ``c``  [s^-1]
+
+with a zero diagonal. Contributions are additive: `RateMatrixBuilder` sums the
+listed mechanisms into the shared per-cell matrix, so omitting a mechanism from
+the list removes exactly its own rates and nothing else.
+
+**Optional source and sink terms.** Processes that do not move population
+between levels but create or destroy it — photochemistry — are not pair rates.
+They are returned by the separate hook :meth:`source_sink`, which by default
+contributes nothing. Keeping them off `evaluate` means the pair-rate contract
+stays exactly the ``P_ij`` of the rate equation.
+
+**Transition axis.** The order of `molecule.transitions` defines the transition
+axis: `radiation_field.jBar[:, t]` is the profile-integrated mean intensity of
+`molecule.transitions[t]`.
 """
 
 from __future__ import annotations
@@ -13,20 +42,120 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 
+from ..Utils.Constants import k_B
+from ..Utils.Validation import ValidationError, require_nonnegative
+
 
 class TransitionMechanism(ABC):
+    """One physical excitation process contributing s^-1 rates."""
+
     @abstractmethod
-    def evaluate(self, *, coma, molecule, radiation_field=None):
-        """Return `P (ncell, nlevel, nlevel)` of s^-1 rates, `P[c, i, j] = i->j`."""
+    def evaluate(self, *, coma, molecule, radiation_field):
+        """Return the pair rates `P (ncell, nlevel, nlevel)`, `P[c, i, j] = i->j` [s^-1]."""
+
         raise NotImplementedError
 
+    def source_sink(self, *, coma, molecule):
+        """Return `(production, destruction)` or `None` for a pure exchange process.
 
-def empty_rate_matrix(coma, molecule):
-    """Allocate a zeroed `(ncell, nlevel, nlevel)` rate array."""
-    return np.zeros((coma.ncell, molecule.nlevel, molecule.nlevel), dtype=np.float64)
+        `production` is `P_i (ncell, nlevel)` [m^-3 s^-1] and `destruction` is
+        `D_i (ncell, nlevel)` [s^-1] in ``dn_i/dt = ... + P_i - D_i n_i``. Every
+        mechanism that only moves molecules between levels — all six of the
+        default model — leaves this at `None`.
+        """
+
+        return None
+
+    # --- shared building blocks ---------------------------------------------
+
+    @property
+    def name(self) -> str:
+        """Class name, used in diagnostics and error messages."""
+
+        return type(self).__name__
+
+    def zero_rates(self, coma, molecule):
+        """Allocate a zeroed pair-rate array `(ncell, nlevel, nlevel)`."""
+
+        return np.zeros((coma.ncell, molecule.nlevel, molecule.nlevel), dtype=np.float64)
+
+    def add_pair(self, rates, line, *, rate_lu=0.0, rate_ul=0.0):
+        """Accumulate one transition's `l->u` and `u->l` rates into `rates`.
+
+        Both rates are scalars or `(ncell,)` arrays in s^-1. Accumulating rather
+        than assigning lets several transitions share a level pair and lets one
+        mechanism contribute to every transition of the molecule.
+        """
+
+        rates[:, line.level_lower, line.level_upper] += rate_lu
+        rates[:, line.level_upper, line.level_lower] += rate_ul
+        return rates
+
+    def mean_intensity(self, radiation_field, *, coma, molecule):
+        """Return the validated `jBar (ncell, ntransition)` of a radiation field.
+
+        `jBar_ul = ∫ J_nu phi_ul dnu` is profile-integrated: there is no
+        frequency axis, and column `t` belongs to `molecule.transitions[t]`.
+        """
+
+        if radiation_field is None:
+            raise ValidationError(f"{self.name} requires a radiation_field")
+        jBar = getattr(radiation_field, "jBar", None)
+        if jBar is None:
+            raise ValidationError(
+                f"{self.name} requires a radiation field exposing jBar "
+                f"(got {type(radiation_field).__name__})"
+            )
+        jBar = np.asarray(jBar, dtype=np.float64)
+        expected = (coma.ncell, molecule.ntransition)
+        if jBar.shape != expected:
+            raise ValidationError(
+                f"{self.name}: jBar must have shape (ncell, ntransition) = "
+                f"{expected}, got {jBar.shape}"
+            )
+        return require_nonnegative(jBar, name=f"{self.name}: jBar")
+
+    def detailed_balance(self, rate_ul, *, line, temperature):
+        """Upward rate from the downward one for a thermal collider.
+
+        ``k_lu = k_ul (g_upper/g_lower) exp(-(E_upper - E_lower)/(k_B T))``,
+        applied to whichever form of the downward quantity is passed
+        (coefficient or rate), so the reverse process is never tabulated
+        independently.
+        """
+
+        T = np.asarray(temperature, dtype=np.float64)
+        if not np.all(np.isfinite(T)) or np.any(T <= 0.0):
+            raise ValidationError(
+                f"{self.name}: collider temperature must be finite and positive"
+            )
+        delta_E = line.E_upper - line.E_lower
+        return rate_ul * (line.g_upper / line.g_lower) * np.exp(-delta_E / (k_B * T))
+
+    def collision_dataset(self, molecule, line, *, partner):
+        """Return the tabulated `CollisionData` for one transition and partner.
+
+        `None` when the molecule carries no table for that pair, which lets a
+        mechanism fall back to its own analytic model. A table stored for the
+        reversed level pair raises instead of silently flipping direction: its
+        `k_ul` would be the coefficient of the opposite transition.
+        """
+
+        for data in getattr(molecule, "collision_datasets", ()):
+            if data.partner != partner:
+                continue
+            if data.level_upper == line.level_upper and data.level_lower == line.level_lower:
+                return data
+            if data.level_upper == line.level_lower and data.level_lower == line.level_upper:
+                raise ValidationError(
+                    f"{self.name}: {partner} collision data for {line.name} is stored "
+                    f"with the level pair reversed (upper={data.level_upper}, "
+                    f"lower={data.level_lower}); its k_ul is the wrong direction"
+                )
+        return None
+
+    def __repr__(self) -> str:
+        return f"{self.name}()"
 
 
-def add_pair(P, line, *, rate_lu, rate_ul):
-    """Accumulate a transition's up (`l->u`) and down (`u->l`) rates into `P`."""
-    P[:, line.level_lower, line.level_upper] += rate_lu
-    P[:, line.level_upper, line.level_lower] += rate_ul
+__all__ = ["TransitionMechanism"]

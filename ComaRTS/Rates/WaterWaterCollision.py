@@ -1,13 +1,29 @@
-"""Neutral (water-water) collisions.
+"""Neutral collisions with the ambient water gas.
 
-Physics (per transition `u <-> l`):
+For a thermal collider `c` the rate of `i -> j` is
 
-    v_th = sqrt(8 k T / (pi * mu))          # mu = molecule.reduced_mass
-    C_ul = n * v_th * sigma_ul              # sigma_ul = line.sigma_ul
-    C_lu = C_ul * (g_upper/g_lower) * exp(-(E_upper - E_lower) / (k T))   # detailed balance
+    ``C^(c)_ij(r) = n_c(r) k^(c)_ij[T_g(r)]``   [s^-1]
 
-Reads T and n from `coma`; `reduced_mass` from `molecule`; and
-`sigma_ul`/`g_*`/`E_*` from each `MolecularLine`. No loose physics arguments.
+with the collider density `n_c = coma.props[IDEN]` — in the inner coma water
+collides mainly with itself, so the modelled-species density *is* the collider
+density — at the gas kinetic temperature `T_g = coma.props[ITEMP]`.
+
+The mechanism owns its collision model, in this order of preference per
+transition:
+
+1. **Tabulated coefficients.** If the molecule carries `CollisionData` for the
+   transition with partner ``"H2O"``, `k_ul(T_g)` is interpolated from the table
+   at the local temperature (`numpy.interp`, so values outside the tabulated
+   range are held at the end points rather than extrapolated).
+2. **Hard-sphere kinetic estimate.** Otherwise
+   ``k_ul = <v> sigma_ul`` with the mean relative speed
+   ``<v> = sqrt(8 k_B T_g / (pi mu))`` from `molecule.reduced_mass` and the
+   transition-specific cross-section `line.sigma_ul`. A transition with neither
+   a table nor a cross-section simply contributes nothing.
+
+The upward coefficient is never tabulated separately — it follows from detailed
+balance, ``k_lu = k_ul (g_upper/g_lower) exp(-(E_upper - E_lower)/(k_B T_g))``,
+which drives the populations to Boltzmann at `T_g` when collisions dominate.
 """
 
 from __future__ import annotations
@@ -15,17 +31,41 @@ from __future__ import annotations
 import numpy as np
 
 from ..Utils.Constants import k_B
-from .TransitionMechanism import TransitionMechanism, add_pair, empty_rate_matrix
+from .TransitionMechanism import TransitionMechanism
+
+#: Collision partner these rates describe (the `CollisionData.partner` label).
+PARTNER = "H2O"
 
 
 class WaterWaterCollision(TransitionMechanism):
-    def evaluate(self, *, coma, molecule, radiation_field=None):
-        T = coma.gas_temperature          # (ncell,)
-        n = coma.total_density            # (ncell,)
-        v_th = np.sqrt(8.0 * k_B * T / (np.pi * molecule.reduced_mass))
-        P = empty_rate_matrix(coma, molecule)
+    """Neutral-collider excitation and de-excitation at the gas temperature."""
+
+    partner = PARTNER
+
+    def evaluate(self, *, coma, molecule, radiation_field):
+        T_gas = coma.gas_temperature      # props[ITEMP] (ncell,)
+        n_gas = coma.total_density        # props[IDEN]  (ncell,)
+        rates = self.zero_rates(coma, molecule)
         for line in molecule.transitions:
-            C_ul = n * v_th * line.sigma_ul
-            C_lu = C_ul * (line.g_upper / line.g_lower) * np.exp(-(line.E_upper - line.E_lower) / (k_B * T))
-            add_pair(P, line, rate_lu=C_lu, rate_ul=C_ul)
-        return P
+            k_ul = self.deexcitation_coefficient(molecule, line, temperature=T_gas)
+            C_ul = n_gas * k_ul
+            C_lu = self.detailed_balance(C_ul, line=line, temperature=T_gas)
+            self.add_pair(rates, line, rate_lu=C_lu, rate_ul=C_ul)
+        return rates
+
+    def deexcitation_coefficient(self, molecule, line, *, temperature):
+        """`k_ul(T_g)` [m^3 s^-1]: tabulated where available, kinetic otherwise."""
+
+        data = self.collision_dataset(molecule, line, partner=self.partner)
+        if data is not None:
+            return data.deexcitation_rate(temperature)
+        return self.thermal_speed(molecule, temperature=temperature) * line.sigma_ul
+
+    def thermal_speed(self, molecule, *, temperature):
+        """Mean relative speed ``sqrt(8 k_B T / (pi mu))`` [m s^-1]."""
+
+        return np.sqrt(8.0 * k_B * np.asarray(temperature, dtype=np.float64)
+                       / (np.pi * molecule.reduced_mass))
+
+
+__all__ = ["PARTNER", "WaterWaterCollision"]

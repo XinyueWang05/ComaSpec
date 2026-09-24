@@ -1,34 +1,59 @@
-"""Solar (infrared fluorescence) pumping as effective rates.
+"""Solar pumping — excitation by the solar infrared field, as effective rates.
 
-Physics (per transition), effective pumping rates scaled by heliocentric distance:
+A molecule in the coma absorbs solar infrared photons into a vibrational state
+and cascades back into a *different* rotational level. ComaRTS v1 does not
+propagate the vibrational bands: their net effect on the ground-state rotational
+manifold is carried as the effective rates of each transition, tabulated at
+1 AU on the `MolecularLine` and diluted geometrically,
 
-    scale = r_h^-2                          # r_h = coma.heliocentric_distance [AU]
-    G_lu  = pump_lu_1au * scale             # line.pump_lu_1au excitation l->u
-    G_ul  = pump_ul_1au * scale             # line.pump_ul_1au de-excitation u->l
+    ``R^sun(l -> u) = line.pump_lu_1au / r_h^2``   [s^-1]
+    ``R^sun(u -> l) = line.pump_ul_1au / r_h^2``   [s^-1]
 
-Reads `r_h` from `coma` and `pump_*_1au` from each `MolecularLine`.
+with the heliocentric distance `r_h = coma.heliocentric_distance` in AU. The
+1 AU coefficients are transition-specific, not molecule-level: two lines of the
+same molecule are pumped at different rates. The rates are uniform across the
+coma — v1 applies no attenuation of the solar field on its way in — so the
+process is switched off only by omitting it from the mechanism list.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from .TransitionMechanism import TransitionMechanism, add_pair, empty_rate_matrix
+from ..Utils.Validation import ValidationError
+from .TransitionMechanism import TransitionMechanism
 
 
 class SolarPumping(TransitionMechanism):
-    def evaluate(self, *, coma, molecule, radiation_field=None):
-        if coma.heliocentric_distance is None:
-            raise ValueError("SolarPumping requires coma.heliocentric_distance")
-        r_h = float(coma.heliocentric_distance)
-        if not np.isfinite(r_h) or r_h <= 0.0:
-            raise ValueError("SolarPumping requires positive finite heliocentric_distance")
-        scale = r_h ** -2
-        P = empty_rate_matrix(coma, molecule)
+    """Effective solar-pumping rates diluted as `r_h^-2`."""
+
+    def evaluate(self, *, coma, molecule, radiation_field):
+        dilution = self.dilution(coma)
+        rates = self.zero_rates(coma, molecule)
         for line in molecule.transitions:
-            add_pair(
-                P, line,
-                rate_lu=line.pump_lu_1au * scale,
-                rate_ul=line.pump_ul_1au * scale,
+            self.add_pair(
+                rates,
+                line,
+                rate_lu=line.pump_lu_1au * dilution,
+                rate_ul=line.pump_ul_1au * dilution,
             )
-        return P
+        return rates
+
+    def dilution(self, coma):
+        """Geometric dilution `r_h^-2` of the solar field at the coma [AU^-2]."""
+
+        r_h = getattr(coma, "heliocentric_distance", None)
+        if r_h is None:
+            raise ValidationError(
+                f"{self.name} requires coma.heliocentric_distance [AU]"
+            )
+        r_h = float(r_h)
+        if not np.isfinite(r_h) or r_h <= 0.0:
+            raise ValidationError(
+                f"{self.name}: heliocentric_distance must be finite and positive, "
+                f"got {r_h}"
+            )
+        return r_h ** -2
+
+
+__all__ = ["SolarPumping"]

@@ -5,6 +5,11 @@ take loose physics arguments: molecular mass, level energies and degeneracies,
 its `MolecularLine` list, and per-molecule collision defaults such as
 `reduced_mass`. Transition-specific collision cross sections and pumping
 coefficients live on each `MolecularLine`.
+
+A molecule may also declare level-specific photochemical terms
+(`photochemical_production` [m^-3 s^-1], `photochemical_destruction` [s^-1]);
+they stay `None` for a molecule whose levels are neither fed nor destroyed
+selectively, which makes `Rates/PhotochemicalRates.py` a no-op.
 """
 
 from __future__ import annotations
@@ -26,6 +31,8 @@ class Molecule:
         degeneracies=None,
         levels=None,
         collision_datasets=None,
+        photochemical_production=None,
+        photochemical_destruction=None,
         metadata=None,
     ):
         if not name:
@@ -63,6 +70,10 @@ class Molecule:
         self.collision_datasets = (
             [] if collision_datasets is None else list(collision_datasets)
         )
+        # Optional level-specific photochemistry, validated and broadcast by
+        # `PhotochemicalRates` (scalar, (nlevel,), or (ncell, nlevel)).
+        self.photochemical_production = photochemical_production
+        self.photochemical_destruction = photochemical_destruction
         self.mass = float(mass)
         self.reduced_mass = float(reduced_mass)
         if not np.isfinite(self.mass) or self.mass <= 0.0:
