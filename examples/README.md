@@ -11,6 +11,9 @@ Notebooks, in pipeline order:
   for an LTE and for an imposed non-LTE coma
 - `rates_water.ipynb` — the excitation mechanisms, the rate matrix, and statistical
   equilibrium for ortho-H₂O 557 GHz
+- `statistical_equilibrium.ipynb` — `StatisticalEquilibriumSolver`: batched per-cell
+  populations from a mechanism list and `jBar`, the two-level closed-form check, the
+  response to `jBar`, and a three-level density sweep from the radiative limit to LTE
 
 Still to come:
 
