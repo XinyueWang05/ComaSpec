@@ -14,6 +14,10 @@ Notebooks, in pipeline order:
 - `statistical_equilibrium.ipynb` — `StatisticalEquilibriumSolver`: batched per-cell
   populations from a mechanism list and `jBar`, the two-level closed-form check, the
   response to `jBar`, and a three-level density sweep from the radiative limit to LTE
+- `escape_probability.ipynb` — the two population-coupling RT solvers: the physics of
+  local (Sobolev) and spherical coupled escape probability, `jBar` and `Λ_ij` on the same
+  coma, a homologous-flow check where Sobolev is exact, where and why the two differ, and
+  the converged `T_ex` from each
 
 Still to come:
 

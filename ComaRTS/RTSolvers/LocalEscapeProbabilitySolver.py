@@ -1,0 +1,133 @@
+"""`LocalEscapeProbabilitySolver` — Sobolev escape probability in a spherical outflow.
+
+In a flow whose velocity changes by many thermal widths over the size of the
+coma, a photon emitted in the line leaves resonance with the gas after a short
+distance — the Sobolev length ``L = sigma_v / |dv_los/ds|``. The radiation a
+cell absorbs then comes from its own neighbourhood, and the transfer problem
+becomes local: each cell sees its own source function `S`, trapped with
+probability ``1 - beta``, and the incident field, reaching it with probability
+``beta``:
+
+    ``jBar_ul = (1 - <beta>) S_ul + <beta> jBar^ext_ul``.
+
+The geometry enters through the velocity gradient along the photon's
+direction. For a radial outflow ``v(r)`` and ``mu`` the cosine between the
+photon and the radius vector,
+
+    ``dv_los/ds = mu^2 dv/dr + (1 - mu^2) v/r``,
+
+where ``v/r`` is the spherical divergence of the flow — the gradient seen by a
+photon travelling sideways. The Sobolev optical depth and the escape
+probability in that direction are
+
+    ``tau_S(mu) = K / |dv_los/ds|``,     ``beta(tau) = (1 - e^-tau)/tau``,
+
+with ``K = (h c/4pi)(n_lower B_lu - n_upper B_ul)`` (see `RTSolver`), and the
+angular average is ``<beta> = (1/2) ∫_{-1}^{1} beta(tau_S(mu)) dmu``.
+
+The integrand is even in `mu`, so the average is taken over ``mu = cos(theta)``,
+``theta in [0, pi/2]``, by Gauss–Legendre quadrature **in theta**. Where the
+flow coasts (``dv/dr -> 0``) ``tau_S`` grows as ``1/sin^2(theta)`` toward the
+radial direction, and in the optically thin outer coma the trapped term is a
+peak only ``~tau_S(mu=0)`` wide in `mu` against ``mu = 1`` — a rule uniform in
+`mu` misses it (10 % error with 24 nodes), one uniform in `theta` resolves it.
+
+The trapped term is formed as ``(1 - beta)/tau · (tau S)`` with
+``tau S = E/|dv_los/ds|``, so it never divides by the opacity and stays finite
+where `S` does not.
+
+What the model leaves out, by construction: coupling between cells (a cell
+never sees its neighbours' `S`), shadowing by the nucleus, and the static inner
+coma where ``v < sigma_v`` and the Sobolev length exceeds `r`.
+`SphericalCoupledEscapeProbabilitySolver` includes all three.
+
+``dv/dr`` is taken from the stored cell-center velocities by second-order
+finite differences in the radial direction, so the solver works on any
+`Coma` — including a reversed grid — without access to the profile object.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from ..Results.MeanRadiationField import MeanRadiationField
+from ..Utils.Validation import ValidationError
+from .RTSolver import T_CMB, RTSolver, escape_beta, trapped_per_tau
+
+#: Absolute floor on ``|dv_los/ds|`` [s^-1]: a direction with no velocity
+#: gradient has an enormous, but finite, Sobolev optical depth.
+GRADIENT_FLOOR = 1.0e-30
+
+
+class LocalEscapeProbabilitySolver(RTSolver):
+    """``jBar = (1 - <beta>) S + <beta> jBar^ext`` from the local Sobolev optical depth."""
+
+    def __init__(self, *, n_mu=48, background_temperature=T_CMB):
+        super().__init__(background_temperature=background_temperature)
+        n_mu = int(n_mu)
+        if n_mu < 1:
+            raise ValidationError("n_mu must be at least 1")
+        self.n_mu = n_mu
+        # (1/2)∫_{-1}^{1} f(mu^2) dmu = ∫_0^{pi/2} f(cos^2 theta) sin(theta) dtheta.
+        nodes, weights = np.polynomial.legendre.leggauss(n_mu)
+        theta = 0.25 * np.pi * (nodes + 1.0)
+        self.mu = np.cos(theta)
+        self.mu_weights = 0.25 * np.pi * weights * np.sin(theta)
+
+    def velocity_gradient(self, coma):
+        """Return ``(v/r, dv/dr)`` per cell [s^-1], in the coma's storage order."""
+
+        r = coma.xcell
+        v = coma.radial_velocity
+        order = coma.inner_to_outer_indices()
+        dvdr = np.zeros(coma.ncell, dtype=np.float64)
+        if coma.ncell >= 3:
+            dvdr[order] = np.gradient(v[order], r[order], edge_order=2)
+        elif coma.ncell == 2:
+            dvdr[:] = (v[order[1]] - v[order[0]]) / (r[order[1]] - r[order[0]])
+        return v / r, dvdr
+
+    def los_gradient(self, coma):
+        """``|dv_los/ds|`` for every cell and quadrature direction, `(ncell, n_mu)`."""
+
+        divergence, dvdr = self.velocity_gradient(coma)
+        mu2 = self.mu**2
+        gradient = mu2[None, :] * dvdr[:, None] + (1.0 - mu2[None, :]) * divergence[:, None]
+        return np.maximum(np.abs(gradient), GRADIENT_FLOOR)
+
+    def solve(self, coma, molecule):
+        self.check_inputs(coma, molecule)
+        gradient = self.los_gradient(coma)                      # (ncell, n_mu)
+        shape = (coma.ncell, molecule.ntransition)
+        jBar = np.empty(shape)
+        escape = np.empty(shape)
+        J_ext = np.empty(shape)
+        inverted = np.zeros(shape, dtype=bool)
+
+        for t, line in enumerate(molecule.transitions):
+            state = self.line_state(coma, molecule, line)
+            tau = state.K[:, None] / gradient                   # tau_S(mu)
+            emission_measure = state.E[:, None] / gradient      # tau_S(mu) S
+            beta = escape_beta(tau)
+            escape[:, t] = beta @ self.mu_weights
+            trapped = (trapped_per_tau(tau) * emission_measure) @ self.mu_weights
+            jBar[:, t] = trapped + escape[:, t] * state.J_ext
+            J_ext[:, t] = state.J_ext
+            inverted[:, t] = state.inverted
+
+        return MeanRadiationField(
+            jBar,
+            jBar_external=J_ext,
+            escape_probability=escape,
+            lambda_star=1.0 - escape,
+            inverted=inverted,
+            metadata={"solver": self.name, "n_mu": self.n_mu,
+                      "background_temperature": self.background_temperature},
+        )
+
+    def __repr__(self) -> str:
+        return (f"{self.name}(n_mu={self.n_mu}, "
+                f"background_temperature={self.background_temperature})")
+
+
+__all__ = ["LocalEscapeProbabilitySolver"]
