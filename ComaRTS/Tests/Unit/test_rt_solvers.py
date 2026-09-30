@@ -15,6 +15,7 @@ import pytest
 from ComaRTS.Core.Coma import Coma
 from ComaRTS.Core.ComaFactory import make_coma
 from ComaRTS.Core.Molecule import Molecule
+from ComaRTS.Core.Nucleus import Nucleus
 from ComaRTS.Populations.PopulationInitializer import LTEInitializer
 from ComaRTS.Populations.StatisticalEquilibriumSolver import StatisticalEquilibriumSolver
 from ComaRTS.Rates.RadiativeAbsorption import RadiativeAbsorption
@@ -300,7 +301,7 @@ def test_zero_background_leaves_only_the_gas_emission():
     coupled = SphericalCoupledEscapeProbabilitySolver(background_temperature=0.0).solve(coma, molecule)
     S = source_function(coma, molecule, molecule.transitions[0])
     assert np.allclose(local.jBar[:, 0], local.lambda_star[:, 0] * S, rtol=1e-12)
-    assert coupled.escape_probability is None
+    assert np.all(coupled.metadata["boundary"] == 0.0)     # nothing enters from outside
     assert np.all(coupled.jBar > 0.0)
 
 
@@ -309,3 +310,160 @@ def test_invalid_settings_are_rejected(kwargs):
     for solver_cls in SOLVERS:
         with pytest.raises(ValidationError):
             solver_cls(**kwargs)
+
+
+# --- the nucleus as the inner radiative boundary ------------------------------
+
+
+R_NUCLEUS = 1.6e3
+
+
+def nucleus_coma(molecule, nucleus, *, production_rate=1.0e10, ncell=16):
+    return make_coma(
+        ncell=ncell, r_nucleus=R_NUCLEUS, r_outer=1.0e9, production_rate=production_rate,
+        heliocentric_distance=2.5, nlevel=molecule.nlevel, molecule=molecule,
+        initializer=LTEInitializer(), nucleus=nucleus,
+    )
+
+
+def nucleus_solid_angle_fraction(r):
+    """``W = (1/2)(1 - sqrt(1 - (R_N/r)^2))``: the sky fraction the nucleus covers."""
+
+    return 0.5 * (1.0 - np.sqrt(1.0 - (R_NUCLEUS / r) ** 2))
+
+
+def test_nucleus_validates_its_surface_properties():
+    with pytest.raises(ValidationError):
+        Nucleus(radius=1.0, brightness_temperature=-1.0)
+    with pytest.raises(ValidationError):
+        Nucleus(radius=1.0, brightness_temperature=100.0, emissivity=1.5)
+    blackbody = Nucleus(radius=1.0, brightness_temperature=150.0)
+    assert blackbody.radiative and blackbody.reflectance == 0.0
+    assert blackbody.intensity(557e9) == pytest.approx(planck(557e9, 150.0), rel=1e-12)
+    grey = Nucleus(radius=1.0, brightness_temperature=150.0, emissivity=0.9)
+    assert grey.intensity(557e9, incident=1.0) == pytest.approx(
+        0.9 * planck(557e9, 150.0) + 0.1, rel=1e-12)
+    assert not Nucleus(radius=1.0).radiative
+
+
+def test_coma_requires_the_nucleus_to_be_its_inner_boundary():
+    molecule = Water()
+    coma = nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0))
+    assert coma.nucleus.radius == R_NUCLEUS
+    with pytest.raises(ValidationError, match="inner grid boundary"):
+        nucleus_coma(molecule, Nucleus(radius=2.0 * R_NUCLEUS, brightness_temperature=150.0))
+
+
+def test_thin_coma_sees_the_nucleus_through_its_solid_angle():
+    molecule = Water()
+    nu = molecule.transitions[0].nu_ul
+    coma = nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0))
+    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    W = nucleus_solid_angle_fraction(coma.xcell)
+    expected = (1.0 - W) * planck(nu, 2.725) + W * planck(nu, 150.0)
+    assert np.allclose(field.jBar[:, 0], expected, rtol=1e-6)
+
+
+@pytest.mark.parametrize("emissivity", [0.0, 0.4])
+def test_thin_coma_sees_the_reflected_background(emissivity):
+    # In a transparent coma the surface receives the isotropic background, so
+    # F_in/pi = J_ext and the surface sends epsilon B(T_B) + (1 - epsilon) J_ext.
+    molecule = Water()
+    nu = molecule.transitions[0].nu_ul
+    nucleus = Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0, emissivity=emissivity)
+    coma = nucleus_coma(molecule, nucleus)
+    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    J_ext = planck(nu, 2.725)
+    surface = emissivity * planck(nu, 150.0) + (1.0 - emissivity) * J_ext
+    W = nucleus_solid_angle_fraction(coma.xcell)
+    assert np.allclose(field.jBar[:, 0], (1.0 - W) * J_ext + W * surface, rtol=1e-6)
+
+
+def test_reflected_gas_emission_is_part_of_the_lambda_operator():
+    molecule = three_level_molecule()
+    nucleus = Nucleus(radius=R_NUCLEUS, brightness_temperature=120.0, emissivity=0.5)
+    coma = nucleus_coma(molecule, nucleus, production_rate=1.0e27, ncell=14)
+    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    for t, line in enumerate(molecule.transitions):
+        S = source_function(coma, molecule, line)
+        rebuilt = field.lambda_operator[:, :, t] @ S + field.metadata["boundary"][:, t]
+        assert np.allclose(rebuilt, field.jBar[:, t], rtol=1e-10)
+
+
+def test_black_nucleus_keeps_the_photon_sum_rule():
+    molecule = Water()
+    coma = nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0),
+                        production_rate=1.0e28)
+    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    total = field.lambda_operator.sum(axis=1) + field.escape_probability
+    assert np.allclose(total, 1.0, rtol=1e-12)
+
+
+def test_non_radiative_nucleus_changes_nothing():
+    molecule = Water()
+    bare = SphericalCoupledEscapeProbabilitySolver().solve(
+        nucleus_coma(molecule, None, production_rate=1e27, ncell=12), molecule)
+    geometric = SphericalCoupledEscapeProbabilitySolver().solve(
+        nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS), production_rate=1e27, ncell=12), molecule)
+    assert np.array_equal(bare.jBar, geometric.jBar)
+
+
+def test_thick_inner_coma_hides_the_nucleus_from_the_outer_coma():
+    molecule = Water()
+    hot = Nucleus(radius=R_NUCLEUS, brightness_temperature=300.0)
+    field = SphericalCoupledEscapeProbabilitySolver().solve(
+        nucleus_coma(molecule, hot, production_rate=3.7e26, ncell=24), molecule)
+    reference = SphericalCoupledEscapeProbabilitySolver().solve(
+        nucleus_coma(molecule, None, production_rate=3.7e26, ncell=24), molecule)
+    coma = nucleus_coma(molecule, None, production_rate=3.7e26, ncell=24)
+    outer = coma.xcell > 50.0e3
+    unshielded = nucleus_solid_angle_fraction(coma.xcell) * planck(molecule.transitions[0].nu_ul, 300.0)
+    change = np.abs(field.jBar[:, 0] - reference.jBar[:, 0])
+    assert np.all(change[outer] < 1e-3 * unshielded[outer])
+
+
+@pytest.mark.parametrize("production_rate", [1.0e24, 1.0e26, 3.7e26, 1.0e28])
+@pytest.mark.parametrize("emissivity", [1.0, 0.7])
+def test_local_nucleus_term_equals_the_coupled_nucleus_effect(production_rate, emissivity):
+    # Both add (I_N - J_ext) times the exact transmission to the nucleus; the
+    # rest of each model does not depend on the nucleus.
+    molecule = Water()
+    nucleus = Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0, emissivity=emissivity)
+    lit = nucleus_coma(molecule, nucleus, production_rate=production_rate, ncell=14)
+    bare = nucleus_coma(molecule, None, production_rate=production_rate, ncell=14)
+    local_effect = (LocalEscapeProbabilitySolver().solve(lit, molecule).jBar
+                    - LocalEscapeProbabilitySolver().solve(bare, molecule).jBar)
+    coupled_effect = (SphericalCoupledEscapeProbabilitySolver().solve(lit, molecule).jBar
+                      - SphericalCoupledEscapeProbabilitySolver().solve(bare, molecule).jBar)
+    scale = np.abs(coupled_effect).max()
+    assert np.allclose(local_effect, coupled_effect, rtol=1e-9, atol=1e-9 * scale)
+
+
+def test_local_nucleus_term_tends_to_the_solid_angle_in_a_thin_coma():
+    molecule = Water()
+    nu = molecule.transitions[0].nu_ul
+    coma = nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0))
+    field = LocalEscapeProbabilitySolver().solve(coma, molecule)
+    W = nucleus_solid_angle_fraction(coma.xcell)
+    expected = W * (planck(nu, 150.0) - planck(nu, 2.725))
+    assert np.allclose(field.metadata["nucleus_term"][:, 0], expected, rtol=1e-6)
+
+
+def test_local_nucleus_term_is_screened_by_a_thick_inner_coma():
+    molecule = Water()
+    nu = molecule.transitions[0].nu_ul
+    coma = nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS, brightness_temperature=300.0),
+                        production_rate=3.7e26, ncell=24)
+    term = LocalEscapeProbabilitySolver().solve(coma, molecule).metadata["nucleus_term"][:, 0]
+    unshielded = nucleus_solid_angle_fraction(coma.xcell) * (planck(nu, 300.0) - planck(nu, 2.725))
+    outer = coma.xcell > 50.0e3
+    assert np.all(term[outer] < 1e-3 * unshielded[outer])
+
+
+def test_local_solver_without_a_radiative_nucleus_is_pure_sobolev():
+    molecule = Water()
+    geometric = nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS))
+    field = LocalEscapeProbabilitySolver().solve(geometric, molecule)
+    assert field.metadata["nucleus_term"] is None
+    assert np.array_equal(field.jBar,
+                          LocalEscapeProbabilitySolver().solve(nucleus_coma(molecule, None), molecule).jBar)

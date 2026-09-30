@@ -1,0 +1,282 @@
+"""Ray tracing through spherical shells, shared by the escape-probability solvers.
+
+From a point at radius ``r_i`` a ray is followed backwards along ``d``,
+``eta = d·r_hat`` its direction cosine. At path length ``s`` it is at radius
+
+    ``R(s) = sqrt(r_i^2 + 2 r_i eta s + s^2)``,
+
+crossing each shell boundary ``R_k`` at ``s = -r_i eta ± sqrt(R_k^2 - b^2)`` with
+impact parameter ``b = r_i sqrt(1 - eta^2)``. Rays with
+``eta < -sqrt(1 - (R_N/r_i)^2)`` end on the nucleus, the rest leave through the
+outer boundary. Directions come in three families — outward, inward missing the
+nucleus, nucleus-bound — each with its own Gauss–Legendre rule in the polar
+angle, so the family edges are quadrature boundaries. Each chord between two
+crossings lies in one shell and is split into `n_sub` pieces.
+
+The gas velocity projected on the photon's direction of propagation (``-d``) is
+``u(s) = -v(R) (r_i eta + s)/R``. Within a piece `u` is taken linear in `s`,
+which makes the profile average along the piece exact:
+
+    ``<phi_v>_piece Δs = Δs/(u_b - u_a) · [Φ((y-u_a)/sigma) - Φ((y-u_b)/sigma)]``
+
+with `Φ` the normal CDF — the static ``Δs phi_v(y - u)`` when the velocity
+change vanishes, the Sobolev resonance length when it is large.
+
+Everything here is geometry and profiles: it depends on the grid, the velocity
+and the Doppler widths, not on the populations. Opacity and emission are
+applied by the callers.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy.special import ndtr
+
+from ..Utils.Validation import ValidationError
+from .RTSolver import escape_beta
+
+_SQRT_2PI = np.sqrt(2.0 * np.pi)
+
+
+class ShellRayTracer:
+    """Direction and frequency quadrature plus the piecewise profile path integral.
+
+    `n_mu` Gauss–Legendre nodes (in the polar angle) for the outward rays and
+    for the inward rays that miss the nucleus, `n_mu_nucleus` for the rays that
+    end on it; `n_freq` Gauss–Hermite nodes over the receiving profile; `n_sub`
+    pieces per shell chord.
+    """
+
+    def __init__(self, *, n_mu=16, n_mu_nucleus=8, n_freq=12, n_sub=3):
+        for label, value in (("n_mu", n_mu), ("n_mu_nucleus", n_mu_nucleus),
+                             ("n_freq", n_freq), ("n_sub", n_sub)):
+            if int(value) < 1:
+                raise ValidationError(f"{label} must be at least 1")
+        self.n_mu = int(n_mu)
+        self.n_mu_nucleus = int(n_mu_nucleus)
+        self.n_freq = int(n_freq)
+        self.n_sub = int(n_sub)
+        self._legendre = np.polynomial.legendre.leggauss(self.n_mu)
+        self._legendre_nucleus = np.polynomial.legendre.leggauss(self.n_mu_nucleus)
+        x, w = np.polynomial.hermite_e.hermegauss(self.n_freq)
+        self.x_freq = x                       # in units of the receiving sigma_v
+        self.w_freq = w / w.sum()             # sum to one: the profile is normalized
+
+    @property
+    def nucleus_rays(self):
+        """Index of the nucleus-bound family in the output of :meth:`rays` (listed first)."""
+
+        return slice(0, self.n_mu_nucleus)
+
+    def rays(self, grid, k, *, nucleus_only=False):
+        """Directions, weights and path endpoints for receiving cell `k` (sorted order).
+
+        Weights are ``(1/2) sin(theta) dtheta``: summed over all families they
+        average over the sphere. `nucleus_only` returns just the nucleus-bound
+        family.
+        """
+
+        r_i = grid.r[k]
+        R_N, R_out = grid.rb[0], grid.rb[-1]
+        theta_c = np.arccos(-np.sqrt(max(0.0, 1.0 - (R_N / r_i) ** 2)))
+
+        def family(nodes_weights, lo, hi):
+            nodes, weights = nodes_weights
+            half = 0.5 * (hi - lo)
+            theta = lo + half * (nodes + 1.0)
+            return np.cos(theta), 0.5 * half * weights * np.sin(theta)
+
+        eta_nuc, w_nuc = family(self._legendre_nucleus, theta_c, np.pi)
+        if nucleus_only:
+            eta, weight = eta_nuc, w_nuc
+        else:
+            eta_in, w_in = family(self._legendre, 0.5 * np.pi, theta_c)
+            eta_out, w_out = family(self._legendre, 0.0, 0.5 * np.pi)
+            eta = np.concatenate([eta_nuc, eta_in, eta_out])
+            weight = np.concatenate([w_nuc, w_in, w_out])
+        hits = np.zeros(eta.size, bool)
+        hits[: eta_nuc.size] = True
+
+        b2 = r_i**2 * (1.0 - eta**2)
+        s_c = -r_i * eta
+        s_end = np.where(
+            hits,
+            s_c - np.sqrt(np.maximum(R_N**2 - b2, 0.0)),
+            s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0)),
+        )
+        return {"eta": eta, "weight": weight, "s_c": s_c, "b2": b2, "s_end": s_end, "r_i": r_i}
+
+    def receiving_nodes(self, grid, sigma, rays, k):
+        """Gauss–Hermite nodes about receiving cell `k`'s own line center ``u_k = -v_k eta``."""
+
+        return (-grid.v[k] * rays["eta"])[:, None] + sigma[k] * self.x_freq[None, :]
+
+    def profile_path(self, grid, sigma, rays, y):
+        """``<phi_v> Δs`` per ray, piece and frequency `y (nray, ny)`, and each piece's shell."""
+
+        r_i, eta, s_c, b2, s_end = (rays[key] for key in ("r_i", "eta", "s_c", "b2", "s_end"))
+
+        disc = grid.rb[None, :] ** 2 - b2[:, None]
+        root = np.sqrt(np.maximum(disc, 0.0))
+        crossings = np.concatenate([s_c[:, None] - root, s_c[:, None] + root], axis=1)
+        limit = s_end[:, None] * (1.0 - 1.0e-12)
+        real = np.concatenate([disc > 0.0, disc > 0.0], axis=1)
+        valid = real & (crossings > 0.0) & (crossings < limit)
+        crossings = np.where(valid, crossings, s_end[:, None])   # pad with zero-length segments
+        points = np.sort(np.concatenate(
+            [np.zeros((eta.size, 1)), crossings, s_end[:, None]], axis=1), axis=1)
+        points = points[:, : int(valid.sum(axis=1).max()) + 2]     # drop all-padding columns
+
+        # Split every chord into n_sub pieces.
+        a, b = points[:, :-1], points[:, 1:]
+        f = np.arange(self.n_sub) / self.n_sub
+        s_a = (a[..., None] + (b - a)[..., None] * f).reshape(eta.size, -1)
+        s_b = (a[..., None] + (b - a)[..., None] * (f + 1.0 / self.n_sub)).reshape(eta.size, -1)
+        ds = s_b - s_a
+
+        radius = lambda s: np.sqrt(np.maximum(r_i**2 + 2.0 * r_i * eta[:, None] * s + s**2, 0.0))
+        R_a, R_b, R_m = radius(s_a), radius(s_b), radius(0.5 * (s_a + s_b))
+        shell = np.clip(np.searchsorted(grid.rb, R_m, side="right") - 1, 0, grid.ncell - 1)
+        u_a = -grid.velocity(R_a) * (r_i * eta[:, None] + s_a) / R_a
+        u_b = -grid.velocity(R_b) * (r_i * eta[:, None] + s_b) / R_b
+
+        sig = sigma[shell][..., None]
+        z_a = (y[:, None, :] - u_a[..., None]) / sig
+        z_b = (y[:, None, :] - u_b[..., None]) / sig
+        du = (u_b - u_a)[..., None]
+
+        # Φ(z_a) - Φ(z_b) = Φ(-z_b) - Φ(-z_a): evaluate in the lower tail, where
+        # the CDF is small and the difference keeps its precision.
+        flip = np.where((z_a + z_b) > 0.0, -1.0, 1.0)
+        cdf_diff = flip * (ndtr(flip * z_a) - ndtr(flip * z_b))
+        static = np.abs(du) < 1.0e-4 * sig
+        with np.errstate(divide="ignore", invalid="ignore"):
+            mean_phi = cdf_diff / du
+        if np.any(static):
+            # Velocity change negligible across the piece: the profile at its midpoint.
+            z_m = 0.5 * (z_a + z_b)
+            phi_mid = np.exp(-0.5 * z_m**2) / (_SQRT_2PI * sig)
+            mean_phi = np.where(static, phi_mid, mean_phi)
+        return mean_phi * ds[..., None], shell
+
+    def surface_incidence(self, grid, sigma, K, E):
+        """Radiation arriving at the nucleus surface, ``F_in/pi``, split by origin.
+
+        From a surface point the rays that reach it come from the outward
+        hemisphere only, and — the nucleus being convex — end on the outer
+        boundary. ``F_in/pi = 2∫_0^1 I_in(y, eta) eta d eta`` is tabulated on a
+        uniform velocity grid wide enough for every line center in the coma.
+        """
+
+        R_N, R_out = grid.rb[0], grid.rb[-1]
+        nodes, weights = self._legendre
+        theta = 0.25 * np.pi * (nodes + 1.0)
+        eta = np.cos(theta)
+        weight = 2.0 * eta * np.sin(theta) * 0.25 * np.pi * weights    # 2 eta d eta
+        b2 = R_N**2 * (1.0 - eta**2)
+        s_c = -R_N * eta
+        rays = {"eta": eta, "weight": weight, "s_c": s_c, "b2": b2, "r_i": R_N,
+                "s_end": s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0))}
+
+        span = np.max(np.abs(grid.v)) + 6.0 * np.max(sigma)
+        step = 0.25 * np.min(sigma)
+        y_grid = np.linspace(-span, span, int(np.ceil(2.0 * span / step)) + 1)
+        D, shell = self.profile_path(grid, sigma, rays, np.broadcast_to(y_grid, (eta.size, y_grid.size)))
+
+        ncell, ntrans = K.shape
+        from_gas = np.zeros((y_grid.size, ntrans))
+        from_background = np.zeros((y_grid.size, ntrans))
+        via = np.zeros((ncell, y_grid.size, ntrans))
+        w = weight[:, None, None]
+        for t in range(ntrans):
+            dtau = K[shell, t][..., None] * D
+            tau_before = np.cumsum(dtau, axis=1) - dtau
+            attenuation = np.exp(-tau_before)
+            emitted = E[shell, t][..., None] * D * escape_beta(dtau)
+            from_gas[:, t] = np.sum(w * attenuation * emitted, axis=(0, 1))
+            from_background[:, t] = np.sum(
+                weight[:, None] * np.exp(-(tau_before[:, -1, :] + dtau[:, -1, :])), axis=0)
+            np.add.at(via[:, :, t], shell.ravel(),
+                      (w * attenuation * -np.expm1(-dtau)).reshape(-1, y_grid.size))
+        return SurfaceField(y_grid, from_gas, from_background, via)
+
+
+class NucleusBoundary:
+    """What a radiative nucleus sends into the coma, transition by transition.
+
+    ``I_N(y) = epsilon B_nu(T_B) + (1 - epsilon) F_in(y)/pi``, split into the
+    part the gas does not make (thermal emission and reflected background) and
+    the reflected gas emission, with the latter's per-shell weights for `Λ`.
+    """
+
+    def __init__(self, nucleus, molecule, surface):
+        self.nucleus = nucleus
+        self.albedo = nucleus.reflectance
+        self.thermal = np.array([nucleus.thermal_intensity(line.nu_ul)
+                                 for line in molecule.transitions])
+        self.surface = surface
+
+    @classmethod
+    def from_coma(cls, coma, molecule, tracer, grid, sigma, K, E):
+        """`None` unless `coma.nucleus` has a brightness temperature."""
+
+        nucleus = getattr(coma, "nucleus", None)
+        if nucleus is None or not nucleus.radiative:
+            return None
+        surface = tracer.surface_incidence(grid, sigma, K, E) if nucleus.reflectance > 0.0 else None
+        return cls(nucleus, molecule, surface)
+
+    def intensity(self, y, t, J_ext):
+        """``(external, reflected_gas, via)`` at frequencies `y`, transition `t`.
+
+        ``I_N = external + reflected_gas``; ``reflected_gas = sum_j via_j S_j``,
+        `via` shaped ``(ncell,) + y.shape``.
+        """
+
+        y = np.asarray(y)
+        if self.surface is None:
+            return (np.full(y.shape, self.thermal[t]), np.zeros(y.shape), None)
+        from_gas, from_background, via = self.surface.at(y, t)
+        external = self.thermal[t] + self.albedo * from_background * J_ext
+        return external, self.albedo * from_gas, self.albedo * via
+
+
+class SurfaceField:
+    """``F_in/pi`` at the nucleus surface on a uniform velocity grid, by origin.
+
+    `from_gas` is the part emitted by the coma, `from_background` the
+    transmitted fraction of the outer-boundary field, and `via` the per-shell
+    weights with ``from_gas = sum_j via_j S_j`` — the surface's row of `Λ`.
+    """
+
+    def __init__(self, y, from_gas, from_background, via):
+        self.y, self.from_gas, self.from_background, self.via = y, from_gas, from_background, via
+
+    def at(self, y, t):
+        """Linear interpolation of the three fields of transition `t` at `y` (any shape)."""
+
+        position = (np.asarray(y) - self.y[0]) / (self.y[1] - self.y[0])
+        index = np.clip(np.floor(position).astype(int), 0, self.y.size - 2)
+        frac = np.clip(position - index, 0.0, 1.0)
+        lerp = lambda table: table[..., index] * (1.0 - frac) + table[..., index + 1] * frac
+        return (lerp(self.from_gas[:, t]), lerp(self.from_background[:, t]),
+                lerp(self.via[:, :, t]))
+
+
+class SortedGrid:
+    """The coma's radial grid in inner-to-outer order, with ``v(R)`` interpolation."""
+
+    def __init__(self, coma, order):
+        self.order = order
+        self.ncell = coma.ncell
+        self.r = coma.xcell[order]
+        self.v = coma.radial_velocity[order]
+        self.rb = np.sort(coma.xbound)
+
+    def velocity(self, R):
+        """Radial velocity at any radius: linear between cell centers, flat beyond."""
+
+        return np.interp(R, self.r, self.v)
+
+
+__all__ = ["NucleusBoundary", "ShellRayTracer", "SortedGrid", "SurfaceField"]

@@ -35,6 +35,7 @@ class Coma:
         population=None,
         heliocentric_distance=None,
         production_rate=None,
+        nucleus=None,
         metadata=None,
     ):
         self.xcell = as_float64_c(xcell, name="xcell", ndim=1)
@@ -70,6 +71,8 @@ class Coma:
         )
         self.heliocentric_distance = heliocentric_distance
         self.production_rate = production_rate
+        self.nucleus = nucleus
+        self._validate_nucleus()
         self.metadata = {} if metadata is None else dict(metadata)
 
     @staticmethod
@@ -80,6 +83,18 @@ class Coma:
         if nlevel_int != nlevel or nlevel_int < 2:
             raise ValidationError("nlevel must be an integer >= 2")
         return nlevel_int
+
+    def _validate_nucleus(self):
+        """The nucleus, when given, must be the grid's inner boundary."""
+
+        if self.nucleus is None:
+            return
+        inner = float(np.min(self.xbound))
+        if not np.isclose(self.nucleus.radius, inner, rtol=1.0e-9, atol=0.0):
+            raise ValidationError(
+                f"nucleus.radius ({self.nucleus.radius:g} m) must equal the inner "
+                f"grid boundary min(xbound) ({inner:g} m)"
+            )
 
     def validate(self):
         """Validate the complete stored coma state and physical invariants."""
@@ -115,6 +130,8 @@ class Coma:
         upper = np.maximum(self.xbound[:-1], self.xbound[1:])
         if not np.all((self.xcell > lower) & (self.xcell < upper)):
             raise ValidationError("xcell values must lie inside their boundaries")
+
+        self._validate_nucleus()
 
         row_sums = self.frac.sum(axis=1)
         positive_density = self.population_solve_mask

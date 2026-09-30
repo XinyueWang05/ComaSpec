@@ -9,7 +9,7 @@ written as a linear operator on the source functions,
 ``Λ_ij`` being the fraction of cell ``i``'s profile-weighted, angle-averaged
 mean intensity that originates in cell ``j`` and survives the gas in between.
 
-**Geometry.** From the center of receiving cell ``i`` (radius ``r_i``), follow
+**Geometry** (`ShellRays.py`). From the center of receiving cell ``i`` (radius ``r_i``), follow
 a ray backwards along ``d``, ``eta = d·r_hat`` its direction cosine. At path
 length ``s`` it is at radius
 
@@ -40,9 +40,27 @@ the intensity reaching the receiving point is
 
     ``I(y) = sum_pieces e^-τ_before · S (1 - e^-Δτ) + I_bnd e^-τ_total``.
 
-`I_bnd` is the background ``B_nu(T_bg)`` for rays leaving the coma and also for
-rays that end on the nucleus: the nucleus blocks the coma behind it but is not
-given a thermal spectrum of its own.
+`I_bnd` is the background ``B_nu(T_bg)`` for rays leaving the coma. Rays that
+end on the nucleus start from its surface intensity (see `Core/Nucleus.py`),
+
+    ``I_N(y) = epsilon B_nu(T_B) + (1 - epsilon) F_in(y)/pi``,
+
+when `coma.nucleus` has a brightness temperature; otherwise the nucleus only
+blocks the coma behind it and those rays, too, carry the background. The
+incident ``F_in/pi`` is computed once per solve by the same ray tracing from a
+surface point over the outward hemisphere. The nucleus is convex, so nothing
+it sends out falls back on it and no iteration is needed. The coma emission
+it reflects is linear in the source functions and enters ``Λ`` as an indirect
+path ``j -> surface -> i``; thermal emission and reflected background go into
+the boundary term. The continuum is flat across the line and the nucleus is at
+rest, so reflection keeps the frequency.
+
+**Self-shielding.** The inner coma is close to static and, in a thick line,
+opaque across the whole velocity range the outflow covers, so it absorbs the
+nucleus continuum at every frequency the outer gas could use. The nucleus
+matters within a few radii, in optically thin lines, and at low production
+rates — and for the observed spectrum (the formal solver), where it is the
+continuum a nadir line is seen against.
 
 **Averaging.** ``jBar_i = (1/2)∫ d eta ∫ dy phi_v,i(y) I(y)``: Gauss–Legendre in
 the polar angle ``theta = arccos(eta)`` on each ray family (see
@@ -53,19 +71,18 @@ quadrature nodes inside one receiving cell's computation and are never stored.
 
 `jBar` is accumulated from `E` (no division by the opacity); ``Λ`` and the
 boundary term are returned as diagnostics, with ``Λ S + boundary = jBar``
-wherever `S` is defined.
+wherever `S` is defined. `escape_probability` is the profile- and
+angle-averaged transmission to the far end of the rays, whatever arrives from
+there; without nucleus reflection ``sum_j Λ_ij + escape_i = 1``.
 """
 
 from __future__ import annotations
 
 import numpy as np
-from scipy.special import ndtr
 
 from ..Results.MeanRadiationField import MeanRadiationField
-from ..Utils.Validation import ValidationError
 from .RTSolver import T_CMB, RTSolver, escape_beta
-
-_SQRT_2PI = np.sqrt(2.0 * np.pi)
+from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid
 
 
 class SphericalCoupledEscapeProbabilitySolver(RTSolver):
@@ -82,41 +99,38 @@ class SphericalCoupledEscapeProbabilitySolver(RTSolver):
     def __init__(self, *, n_mu=16, n_mu_nucleus=8, n_freq=12, n_sub=3,
                  background_temperature=T_CMB):
         super().__init__(background_temperature=background_temperature)
-        for label, value in (("n_mu", n_mu), ("n_mu_nucleus", n_mu_nucleus),
-                             ("n_freq", n_freq), ("n_sub", n_sub)):
-            if int(value) < 1:
-                raise ValidationError(f"{label} must be at least 1")
-        self.n_mu = int(n_mu)
-        self.n_mu_nucleus = int(n_mu_nucleus)
-        self.n_freq = int(n_freq)
-        self.n_sub = int(n_sub)
-        self._legendre = np.polynomial.legendre.leggauss(self.n_mu)
-        self._legendre_nucleus = np.polynomial.legendre.leggauss(self.n_mu_nucleus)
-        x, w = np.polynomial.hermite_e.hermegauss(self.n_freq)
-        self.x_freq = x                       # in units of the receiving sigma_v
-        self.w_freq = w / w.sum()             # sum to one: the profile is normalized
+        self.tracer = ShellRayTracer(n_mu=n_mu, n_mu_nucleus=n_mu_nucleus,
+                                     n_freq=n_freq, n_sub=n_sub)
 
-    # --- public ---------------------------------------------------------------
+    n_mu = property(lambda self: self.tracer.n_mu)
+    n_mu_nucleus = property(lambda self: self.tracer.n_mu_nucleus)
+    n_freq = property(lambda self: self.tracer.n_freq)
+    n_sub = property(lambda self: self.tracer.n_sub)
 
     def solve(self, coma, molecule):
         self.check_inputs(coma, molecule)
         ncell, ntrans = coma.ncell, molecule.ntransition
         order = coma.inner_to_outer_indices()           # sorted position -> storage index
-        grid = _SortedGrid(coma, order)
+        grid = SortedGrid(coma, order)
+        tracer = self.tracer
 
         states = [self.line_state(coma, molecule, line) for line in molecule.transitions]
         sigma = states[0].sigma_v[order]                # velocity-space width: line-independent
         K = np.stack([s.K[order] for s in states], axis=-1)        # (ncell, ntrans)
         E = np.stack([s.E[order] for s in states], axis=-1)
         J_ext = np.array([s.J_ext for s in states])
+        nucleus = NucleusBoundary.from_coma(coma, molecule, tracer, grid, sigma, K, E)
 
         jBar = np.zeros((ncell, ntrans))
         boundary = np.zeros((ncell, ntrans))
+        escape = np.zeros((ncell, ntrans))
         lam = np.zeros((ncell, ncell, ntrans))
+        hit = tracer.nucleus_rays
 
         for k in range(ncell):
-            rays = self._rays(grid, k)
-            D, shell = self._profile_path(grid, sigma, rays, k)     # (nray, npiece, nfreq)
+            rays = tracer.rays(grid, k)
+            y = tracer.receiving_nodes(grid, sigma, rays, k)          # (nray, nfreq)
+            D, shell = tracer.profile_path(grid, sigma, rays, y)     # (nray, npiece, nfreq)
             wr = rays["weight"][:, None]
             for t in range(ntrans):
                 dtau = K[shell, t][..., None] * D
@@ -127,18 +141,30 @@ class SphericalCoupledEscapeProbabilitySolver(RTSolver):
                 intensity = (attenuation * emitted).sum(axis=1)                 # (nray, nfreq)
                 transmitted = np.exp(-tau_total)
 
-                jBar[k, t] = np.sum(wr * (intensity + J_ext[t] * transmitted) @ self.w_freq)
-                boundary[k, t] = np.sum(wr * transmitted @ self.w_freq) * J_ext[t]
-                coupling = (attenuation * -np.expm1(-dtau)) @ self.w_freq       # (nray, npiece)
-                lam[k, :, t] = np.bincount(shell.ravel(), weights=(wr * coupling).ravel(),
-                                           minlength=ncell)
+                # Intensity entering each ray at its far end: the background, or
+                # the nucleus surface. `external` is the part not made by the gas.
+                I_end = np.full(transmitted.shape, J_ext[t])
+                external = I_end.copy()
+                if nucleus is not None:
+                    external[hit], reflected, via = nucleus.intensity(y[hit], t, J_ext[t])
+                    I_end[hit] = external[hit] + reflected
+                    if via is not None:
+                        # Gas radiation reflected off the nucleus: an indirect Λ path.
+                        reach = (wr[hit] * transmitted[hit]) * tracer.w_freq
+                        lam[k, :, t] += np.einsum("jrf,rf->j", via, reach)
+
+                jBar[k, t] = np.sum(wr * (intensity + I_end * transmitted) @ tracer.w_freq)
+                boundary[k, t] = np.sum(wr * (external * transmitted) @ tracer.w_freq)
+                escape[k, t] = np.sum(wr * transmitted @ tracer.w_freq)
+                coupling = (attenuation * -np.expm1(-dtau)) @ tracer.w_freq       # (nray, npiece)
+                lam[k, :, t] += np.bincount(shell.ravel(), weights=(wr * coupling).ravel(),
+                                            minlength=ncell)
 
         # Back to storage order on both cell axes of Λ.
         inverse = np.empty_like(order)
         inverse[order] = np.arange(ncell)
         lam = lam[inverse][:, inverse]
-        jBar, boundary = jBar[inverse], boundary[inverse]
-        escape = boundary / J_ext if np.all(J_ext > 0.0) else None
+        jBar, boundary, escape = jBar[inverse], boundary[inverse], escape[inverse]
 
         return MeanRadiationField(
             jBar,
@@ -150,119 +176,15 @@ class SphericalCoupledEscapeProbabilitySolver(RTSolver):
             metadata={"solver": self.name, "n_mu": self.n_mu,
                       "n_mu_nucleus": self.n_mu_nucleus, "n_freq": self.n_freq,
                       "n_sub": self.n_sub,
+                      "nucleus": None if nucleus is None else repr(nucleus.nucleus),
                       "background_temperature": self.background_temperature,
                       "boundary": boundary},
         )
-
-    # --- geometry -------------------------------------------------------------
-
-    def _rays(self, grid, k):
-        """Directions, weights and path endpoints for receiving cell `k` (sorted)."""
-
-        r_i = grid.r[k]
-        R_N, R_out = grid.rb[0], grid.rb[-1]
-        eta_c = -np.sqrt(max(0.0, 1.0 - (R_N / r_i) ** 2))
-
-        def family(nodes_weights, lo, hi):
-            # Gauss-Legendre in the polar angle theta of d (eta = cos theta) on
-            # [lo, hi]; the solid-angle weight (1/2) sin(theta) dtheta averages
-            # over the sphere.
-            nodes, weights = nodes_weights
-            half = 0.5 * (hi - lo)
-            theta = lo + half * (nodes + 1.0)
-            return np.cos(theta), 0.5 * half * weights * np.sin(theta)
-
-        # Three families, each with its own rule so its edges are quadrature
-        # boundaries: outward rays, inward rays that miss the nucleus, and rays
-        # that end on it (theta beyond the shadow edge theta_c).
-        theta_c = np.arccos(eta_c)
-        eta_out, w_out = family(self._legendre, 0.0, 0.5 * np.pi)
-        eta_in, w_in = family(self._legendre, 0.5 * np.pi, theta_c)
-        eta_nuc, w_nuc = family(self._legendre_nucleus, theta_c, np.pi)
-        eta = np.concatenate([eta_nuc, eta_in, eta_out])
-        hits = np.zeros(eta.size, bool)
-        hits[: eta_nuc.size] = True
-
-        b2 = r_i**2 * (1.0 - eta**2)
-        s_c = -r_i * eta
-        s_end = np.where(
-            hits,
-            s_c - np.sqrt(np.maximum(R_N**2 - b2, 0.0)),
-            s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0)),
-        )
-        return {"eta": eta, "weight": np.concatenate([w_nuc, w_in, w_out]),
-                "s_c": s_c, "b2": b2, "s_end": s_end, "r_i": r_i}
-
-    def _profile_path(self, grid, sigma, rays, k):
-        """Return ``<phi_v> Δs`` per ray, piece and frequency node, and each piece's shell."""
-
-        r_i, eta, s_c, b2, s_end = (rays[key] for key in ("r_i", "eta", "s_c", "b2", "s_end"))
-
-        disc = grid.rb[None, :] ** 2 - b2[:, None]
-        root = np.sqrt(np.maximum(disc, 0.0))
-        crossings = np.concatenate([s_c[:, None] - root, s_c[:, None] + root], axis=1)
-        limit = s_end[:, None] * (1.0 - 1.0e-12)
-        real = np.concatenate([disc > 0.0, disc > 0.0], axis=1)
-        valid = real & (crossings > 0.0) & (crossings < limit)
-        crossings = np.where(valid, crossings, s_end[:, None])   # pad with zero-length segments
-        points = np.sort(np.concatenate(
-            [np.zeros((eta.size, 1)), crossings, s_end[:, None]], axis=1), axis=1)
-        points = points[:, : int(valid.sum(axis=1).max()) + 2]     # drop all-padding columns
-
-        # Split every chord into n_sub pieces.
-        a, b = points[:, :-1], points[:, 1:]
-        f = np.arange(self.n_sub) / self.n_sub
-        s_a = (a[..., None] + (b - a)[..., None] * f).reshape(eta.size, -1)
-        s_b = (a[..., None] + (b - a)[..., None] * (f + 1.0 / self.n_sub)).reshape(eta.size, -1)
-        ds = s_b - s_a
-
-        radius = lambda s: np.sqrt(np.maximum(r_i**2 + 2.0 * r_i * eta[:, None] * s + s**2, 0.0))
-        R_a, R_b, R_m = radius(s_a), radius(s_b), radius(0.5 * (s_a + s_b))
-        shell = np.clip(np.searchsorted(grid.rb, R_m, side="right") - 1, 0, grid.ncell - 1)
-        u_a = -grid.velocity(R_a) * (r_i * eta[:, None] + s_a) / R_a
-        u_b = -grid.velocity(R_b) * (r_i * eta[:, None] + s_b) / R_b
-
-        # Receiving profile: y nodes about the cell's own projected velocity u_i = -v_i eta.
-        y = (-grid.v[k] * eta)[:, None] + sigma[k] * self.x_freq[None, :]      # (nray, nfreq)
-        sig = sigma[shell][..., None]
-        z_a = (y[:, None, :] - u_a[..., None]) / sig
-        z_b = (y[:, None, :] - u_b[..., None]) / sig
-        du = (u_b - u_a)[..., None]
-
-        # Φ(z_a) - Φ(z_b) = Φ(-z_b) - Φ(-z_a): evaluate in the lower tail, where
-        # the CDF is small and the difference keeps its precision.
-        flip = np.where((z_a + z_b) > 0.0, -1.0, 1.0)
-        cdf_diff = flip * (ndtr(flip * z_a) - ndtr(flip * z_b))
-        static = np.abs(du) < 1.0e-4 * sig
-        with np.errstate(divide="ignore", invalid="ignore"):
-            mean_phi = cdf_diff / du
-        if np.any(static):
-            # Velocity change negligible across the piece: the profile at its midpoint.
-            z_m = 0.5 * (z_a + z_b)
-            phi_mid = np.exp(-0.5 * z_m**2) / (_SQRT_2PI * sig)
-            mean_phi = np.where(static, phi_mid, mean_phi)
-        return mean_phi * ds[..., None], shell
 
     def __repr__(self) -> str:
         return (f"{self.name}(n_mu={self.n_mu}, n_mu_nucleus={self.n_mu_nucleus}, "
                 f"n_freq={self.n_freq}, n_sub={self.n_sub}, "
                 f"background_temperature={self.background_temperature})")
-
-
-class _SortedGrid:
-    """The coma's radial grid in inner-to-outer order, with ``v(R)`` interpolation."""
-
-    def __init__(self, coma, order):
-        self.order = order
-        self.ncell = coma.ncell
-        self.r = coma.xcell[order]
-        self.v = coma.radial_velocity[order]
-        self.rb = np.sort(coma.xbound)
-
-    def velocity(self, R):
-        """Radial velocity at any radius: linear between cell centers, flat beyond."""
-
-        return np.interp(R, self.r, self.v)
 
 
 __all__ = ["SphericalCoupledEscapeProbabilitySolver"]

@@ -46,6 +46,7 @@ class ComaFactory:
         heliocentric_distance,
         nlevel,
         molecule=None,
+        nucleus=None,
     ):
         if ncell < 1:
             raise ValueError("ncell must be >= 1")
@@ -90,6 +91,7 @@ class ComaFactory:
             nlevel=nlevel,
             heliocentric_distance=heliocentric_distance,
             production_rate=production_rate,
+            nucleus=nucleus,
         )
         self.initializer.apply(coma, molecule=molecule)
         return coma.validate()
@@ -109,8 +111,13 @@ def make_coma(
     temperature_profile=None,
     density_profile=None,
     electron_profile=None,
+    nucleus=None,
 ):
-    """Convenience one-call builder using default profiles unless overridden."""
+    """Convenience one-call builder using default profiles unless overridden.
+
+    `nucleus` (a `Nucleus` with `radius == r_nucleus`) is attached as
+    `coma.nucleus`, the inner radiative boundary the RT solvers read.
+    """
     factory = ComaFactory(
         velocity_profile=velocity_profile,
         temperature_profile=temperature_profile,
@@ -126,4 +133,5 @@ def make_coma(
         heliocentric_distance=heliocentric_distance,
         nlevel=nlevel,
         molecule=molecule,
+        nucleus=nucleus,
     )

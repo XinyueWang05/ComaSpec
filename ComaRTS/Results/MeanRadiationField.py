@@ -15,8 +15,10 @@ class MeanRadiationField:
     optional, `(ncell, ntransition)` unless noted, and ignored by the mechanisms:
 
     * `jBar_external` — the incident field at the outer boundary (e.g. CMB);
-    * `escape_probability` — the fraction of `jBar_external` that reaches the
-      cell, ``<beta>`` for the local model and its coupled analogue;
+    * `escape_probability` — the profile- and angle-averaged transmission from
+      the edge of the model to the cell: ``<beta>`` for the local model, the
+      transmission to the outer boundary or the nucleus surface for the
+      coupled one;
     * `lambda_star` — the cell's coupling to its own source function, so that
       ``jBar = lambda_star * S + (everything else)``; ``1 - <beta>`` locally;
     * `lambda_operator` — the full ``Λ_ij`` `(ncell, ncell, ntransition)` of a
