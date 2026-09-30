@@ -2,7 +2,7 @@
 
 Pinned here: the shared `jBar` contract, the optically thin limit, the thick
 thermalized limit, the exact Sobolev result in a homologous flow (where local
-escape probability is the correct answer and the coupled solver must reproduce
+escape probability is the correct answer and the spherical Λ solver must reproduce
 it), the photon-conservation sum rule of `Λ`, storage-order independence, and
 the handling of empty and inverted cells.
 """
@@ -26,7 +26,8 @@ from ComaRTS.Results.MeanRadiationField import MeanRadiationField
 from ComaRTS.RTSolvers import (
     LocalEscapeProbabilitySolver,
     RTSolver,
-    SphericalCoupledEscapeProbabilitySolver,
+    SphericalDisortSolver,
+    SphericalLambdaSolver,
     planck,
     radiation_temperature,
 )
@@ -38,7 +39,7 @@ from ComaRTS.Utils.Constants import h
 from ComaRTS.Utils.Indices import IDEN, IELE, ITEL, ITEMP, IVEL
 from ComaRTS.Utils.Validation import ValidationError
 
-SOLVERS = (LocalEscapeProbabilitySolver, SphericalCoupledEscapeProbabilitySolver)
+SOLVERS = (LocalEscapeProbabilitySolver, SphericalLambdaSolver)
 
 
 def outflow_coma(molecule, *, production_rate=3.7e26, ncell=24):
@@ -169,12 +170,12 @@ def test_optically_thin_jbar_tends_to_the_external_field(solver_cls):
     assert np.allclose(field.escape_probability, 1.0, atol=1e-6)
 
 
-def test_local_and_coupled_agree_in_the_thin_limit():
+def test_local_and_spherical_agree_in_the_thin_limit():
     molecule = Water()
     coma = outflow_coma(molecule, production_rate=1.0e18, ncell=16)
     local = LocalEscapeProbabilitySolver().solve(coma, molecule)
-    coupled = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
-    assert np.allclose(coupled.jBar, local.jBar, rtol=1e-4)
+    spherical = SphericalLambdaSolver().solve(coma, molecule)
+    assert np.allclose(spherical.jBar, local.jBar, rtol=1e-4)
 
 
 @pytest.mark.parametrize("solver_cls", SOLVERS)
@@ -205,14 +206,14 @@ def test_local_solver_is_the_exact_sobolev_result_in_a_homologous_flow(n_tot):
 
 
 @pytest.mark.parametrize("n_tot", [1.0e10, 1.0e12, 1.0e13])
-def test_coupled_solver_reproduces_sobolev_away_from_the_edges(n_tot):
+def test_spherical_solver_reproduces_sobolev_away_from_the_edges(n_tot):
     molecule = Water()
     coma = hubble_coma(molecule, n_tot=n_tot)
     local = LocalEscapeProbabilitySolver().solve(coma, molecule)
-    coupled = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    spherical = SphericalLambdaSolver().solve(coma, molecule)
     interior = slice(8, 22)
-    assert np.allclose(coupled.jBar[interior], local.jBar[interior], rtol=1e-4)
-    assert np.allclose(coupled.escape_probability[interior],
+    assert np.allclose(spherical.jBar[interior], local.jBar[interior], rtol=1e-4)
+    assert np.allclose(spherical.escape_probability[interior],
                        local.escape_probability[interior], rtol=1e-3)
 
 
@@ -225,22 +226,22 @@ def test_local_angular_quadrature_resolves_a_coasting_flow():
                        reference, rtol=1e-4)
 
 
-def test_coupled_quadrature_is_converged_at_the_defaults():
+def test_spherical_quadrature_is_converged_at_the_defaults():
     molecule = Water()
     coma = outflow_coma(molecule, production_rate=1.0e28, ncell=24)
-    default = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule).jBar
-    refined = SphericalCoupledEscapeProbabilitySolver(
+    default = SphericalLambdaSolver().solve(coma, molecule).jBar
+    refined = SphericalLambdaSolver(
         n_mu=48, n_mu_nucleus=16, n_freq=24, n_sub=6).solve(coma, molecule).jBar
     assert np.allclose(default, refined, rtol=1e-2)
 
 
-# --- coupled operator ---------------------------------------------------------
+# --- the Λ operator ---------------------------------------------------------
 
 
 def test_lambda_operator_reconstructs_jbar():
     molecule = three_level_molecule()
     coma = outflow_coma(molecule, production_rate=1.0e28, ncell=12)
-    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    field = SphericalLambdaSolver().solve(coma, molecule)
     for t, line in enumerate(molecule.transitions):
         S = source_function(coma, molecule, line)
         rebuilt = field.lambda_operator[:, :, t] @ S + field.metadata["boundary"][:, t]
@@ -253,7 +254,7 @@ def test_lambda_rows_and_escape_conserve_photons():
     # telescope to one: every direction ends somewhere.
     molecule = Water()
     coma = outflow_coma(molecule, production_rate=1.0e28, ncell=16)
-    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    field = SphericalLambdaSolver().solve(coma, molecule)
     assert np.all(field.lambda_operator >= 0.0)
     total = field.lambda_operator.sum(axis=1) + field.escape_probability
     assert np.allclose(total, 1.0, rtol=1e-12)
@@ -298,11 +299,11 @@ def test_zero_background_leaves_only_the_gas_emission():
     molecule = Water()
     coma = hubble_coma(molecule, n_tot=1e12, ncell=10)
     local = LocalEscapeProbabilitySolver(background_temperature=0.0).solve(coma, molecule)
-    coupled = SphericalCoupledEscapeProbabilitySolver(background_temperature=0.0).solve(coma, molecule)
+    spherical = SphericalLambdaSolver(background_temperature=0.0).solve(coma, molecule)
     S = source_function(coma, molecule, molecule.transitions[0])
     assert np.allclose(local.jBar[:, 0], local.lambda_star[:, 0] * S, rtol=1e-12)
-    assert np.all(coupled.metadata["boundary"] == 0.0)     # nothing enters from outside
-    assert np.all(coupled.jBar > 0.0)
+    assert np.all(spherical.metadata["boundary"] == 0.0)     # nothing enters from outside
+    assert np.all(spherical.jBar > 0.0)
 
 
 @pytest.mark.parametrize("kwargs", [dict(n_mu=0), dict(background_temperature=-1.0)])
@@ -358,7 +359,7 @@ def test_thin_coma_sees_the_nucleus_through_its_solid_angle():
     molecule = Water()
     nu = molecule.transitions[0].nu_ul
     coma = nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0))
-    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    field = SphericalLambdaSolver().solve(coma, molecule)
     W = nucleus_solid_angle_fraction(coma.xcell)
     expected = (1.0 - W) * planck(nu, 2.725) + W * planck(nu, 150.0)
     assert np.allclose(field.jBar[:, 0], expected, rtol=1e-6)
@@ -372,7 +373,7 @@ def test_thin_coma_sees_the_reflected_background(emissivity):
     nu = molecule.transitions[0].nu_ul
     nucleus = Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0, emissivity=emissivity)
     coma = nucleus_coma(molecule, nucleus)
-    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    field = SphericalLambdaSolver().solve(coma, molecule)
     J_ext = planck(nu, 2.725)
     surface = emissivity * planck(nu, 150.0) + (1.0 - emissivity) * J_ext
     W = nucleus_solid_angle_fraction(coma.xcell)
@@ -383,7 +384,7 @@ def test_reflected_gas_emission_is_part_of_the_lambda_operator():
     molecule = three_level_molecule()
     nucleus = Nucleus(radius=R_NUCLEUS, brightness_temperature=120.0, emissivity=0.5)
     coma = nucleus_coma(molecule, nucleus, production_rate=1.0e27, ncell=14)
-    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    field = SphericalLambdaSolver().solve(coma, molecule)
     for t, line in enumerate(molecule.transitions):
         S = source_function(coma, molecule, line)
         rebuilt = field.lambda_operator[:, :, t] @ S + field.metadata["boundary"][:, t]
@@ -394,16 +395,16 @@ def test_black_nucleus_keeps_the_photon_sum_rule():
     molecule = Water()
     coma = nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0),
                         production_rate=1.0e28)
-    field = SphericalCoupledEscapeProbabilitySolver().solve(coma, molecule)
+    field = SphericalLambdaSolver().solve(coma, molecule)
     total = field.lambda_operator.sum(axis=1) + field.escape_probability
     assert np.allclose(total, 1.0, rtol=1e-12)
 
 
 def test_non_radiative_nucleus_changes_nothing():
     molecule = Water()
-    bare = SphericalCoupledEscapeProbabilitySolver().solve(
+    bare = SphericalLambdaSolver().solve(
         nucleus_coma(molecule, None, production_rate=1e27, ncell=12), molecule)
-    geometric = SphericalCoupledEscapeProbabilitySolver().solve(
+    geometric = SphericalLambdaSolver().solve(
         nucleus_coma(molecule, Nucleus(radius=R_NUCLEUS), production_rate=1e27, ncell=12), molecule)
     assert np.array_equal(bare.jBar, geometric.jBar)
 
@@ -411,9 +412,9 @@ def test_non_radiative_nucleus_changes_nothing():
 def test_thick_inner_coma_hides_the_nucleus_from_the_outer_coma():
     molecule = Water()
     hot = Nucleus(radius=R_NUCLEUS, brightness_temperature=300.0)
-    field = SphericalCoupledEscapeProbabilitySolver().solve(
+    field = SphericalLambdaSolver().solve(
         nucleus_coma(molecule, hot, production_rate=3.7e26, ncell=24), molecule)
-    reference = SphericalCoupledEscapeProbabilitySolver().solve(
+    reference = SphericalLambdaSolver().solve(
         nucleus_coma(molecule, None, production_rate=3.7e26, ncell=24), molecule)
     coma = nucleus_coma(molecule, None, production_rate=3.7e26, ncell=24)
     outer = coma.xcell > 50.0e3
@@ -424,7 +425,7 @@ def test_thick_inner_coma_hides_the_nucleus_from_the_outer_coma():
 
 @pytest.mark.parametrize("production_rate", [1.0e24, 1.0e26, 3.7e26, 1.0e28])
 @pytest.mark.parametrize("emissivity", [1.0, 0.7])
-def test_local_nucleus_term_equals_the_coupled_nucleus_effect(production_rate, emissivity):
+def test_local_nucleus_term_equals_the_spherical_nucleus_effect(production_rate, emissivity):
     # Both add (I_N - J_ext) times the exact transmission to the nucleus; the
     # rest of each model does not depend on the nucleus.
     molecule = Water()
@@ -433,10 +434,10 @@ def test_local_nucleus_term_equals_the_coupled_nucleus_effect(production_rate, e
     bare = nucleus_coma(molecule, None, production_rate=production_rate, ncell=14)
     local_effect = (LocalEscapeProbabilitySolver().solve(lit, molecule).jBar
                     - LocalEscapeProbabilitySolver().solve(bare, molecule).jBar)
-    coupled_effect = (SphericalCoupledEscapeProbabilitySolver().solve(lit, molecule).jBar
-                      - SphericalCoupledEscapeProbabilitySolver().solve(bare, molecule).jBar)
-    scale = np.abs(coupled_effect).max()
-    assert np.allclose(local_effect, coupled_effect, rtol=1e-9, atol=1e-9 * scale)
+    spherical_effect = (SphericalLambdaSolver().solve(lit, molecule).jBar
+                      - SphericalLambdaSolver().solve(bare, molecule).jBar)
+    scale = np.abs(spherical_effect).max()
+    assert np.allclose(local_effect, spherical_effect, rtol=1e-9, atol=1e-9 * scale)
 
 
 def test_local_nucleus_term_tends_to_the_solid_angle_in_a_thin_coma():
@@ -467,3 +468,47 @@ def test_local_solver_without_a_radiative_nucleus_is_pure_sobolev():
     assert field.metadata["nucleus_term"] is None
     assert np.array_equal(field.jBar,
                           LocalEscapeProbabilitySolver().solve(nucleus_coma(molecule, None), molecule).jBar)
+
+
+# --- DISORT cross-validation (non-scattering only) ----------------------------
+
+
+def test_disort_solver_names_its_missing_dependency(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "pydisort", None)       # import now fails
+    with pytest.raises(ImportError, match="pydisort"):
+        SphericalDisortSolver()
+
+
+@pytest.mark.parametrize("production_rate", [1.0e25, 1.0e28])
+@pytest.mark.parametrize("with_nucleus", [False, True])
+def test_disort_reproduces_the_spherical_lambda_solver(production_rate, with_nucleus):
+    pytest.importorskip("pydisort")
+    molecule = Water()
+    nucleus = Nucleus(radius=R_NUCLEUS, brightness_temperature=150.0, emissivity=0.7) if with_nucleus else None
+    coma = nucleus_coma(molecule, nucleus, production_rate=production_rate, ncell=12)
+    analytic = SphericalLambdaSolver().solve(coma, molecule)
+    disort = SphericalDisortSolver().solve(coma, molecule)
+    # DISORT's Planck constants differ from CODATA by a few 1e-5; nothing else differs.
+    assert np.allclose(disort.jBar, analytic.jBar, rtol=2e-4, atol=0.0)
+    assert np.allclose(disort.escape_probability, analytic.escape_probability, rtol=1e-12)
+    assert disort.lambda_star is None and disort.metadata["scattering"] is False
+
+
+def test_disort_cross_check_covers_several_transitions():
+    pytest.importorskip("pydisort")
+    molecule = three_level_molecule()
+    coma = nucleus_coma(molecule, None, production_rate=1.0e27, ncell=10)
+    analytic = SphericalLambdaSolver().solve(coma, molecule)
+    disort = SphericalDisortSolver().solve(coma, molecule)
+    assert disort.jBar.shape == analytic.jBar.shape == (coma.ncell, 2)
+    assert np.allclose(disort.jBar, analytic.jBar, rtol=2e-4, atol=0.0)
+
+
+def test_disort_refuses_inverted_populations():
+    pytest.importorskip("pydisort")
+    molecule = Water()
+    coma = hubble_coma(molecule, n_tot=1e12, ncell=8)
+    coma.population[3] = [0.1 * coma.total_density[3], 0.9 * coma.total_density[3]]
+    with pytest.raises(ValidationError, match="inverted"):
+        SphericalDisortSolver().solve(coma, molecule)

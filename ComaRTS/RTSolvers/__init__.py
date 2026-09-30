@@ -5,18 +5,22 @@ MeanRadiationField` with `jBar (ncell, ntransition)`, so they are
 interchangeable inside the non-LTE iteration:
 
 * `LocalEscapeProbabilitySolver` — Sobolev escape probability, cell by cell;
-* `SphericalCoupledEscapeProbabilitySolver` — shell-to-shell coupling `Λ_ij`
-  by ray tracing through the spherical shells.
+* `SphericalLambdaSolver` — formal solution along long characteristics
+  through the spherical shells, returning the full Λ operator;
+* `SphericalDisortSolver` — the same rays integrated by DISORT; non-scattering,
+  for cross-validating `SphericalLambdaSolver` only (optional `pydisort`).
 """
 
 from .LocalEscapeProbabilitySolver import LocalEscapeProbabilitySolver
 from .RTSolver import RTSolver, T_CMB, planck, radiation_temperature
-from .SphericalCoupledEscapeProbabilitySolver import SphericalCoupledEscapeProbabilitySolver
+from .SphericalDisortSolver import SphericalDisortSolver
+from .SphericalLambdaSolver import SphericalLambdaSolver
 
 __all__ = [
     "LocalEscapeProbabilitySolver",
     "RTSolver",
-    "SphericalCoupledEscapeProbabilitySolver",
+    "SphericalDisortSolver",
+    "SphericalLambdaSolver",
     "T_CMB",
     "planck",
     "radiation_temperature",

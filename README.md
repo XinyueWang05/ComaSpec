@@ -17,7 +17,7 @@ NumPy/CuPy/JAX.
 Early development. Building the v1 radiative-transfer core:
 
 ```
-Coma → Molecule/MolecularLine → LineProfile → Rates → RT (Local EP / spherical CEP)
+Coma → Molecule/MolecularLine → LineProfile → Rates → RT (Local EP / SphericalLambdaSolver)
      → Statistical Equilibrium → NonLTESolver → SphericalFormalSolver → Spectrum T_A(v)
 ```
 
@@ -48,7 +48,7 @@ ComaRTS/          the package
                   line profiles, line optics
   Rates/          excitation mechanisms + rate-matrix assembly
   Populations/    StatisticalEquilibriumSolver, NonLTESolver
-  RTSolvers/      RTSolver / FormalRTSolver + Local EP, spherical CEP,
+  RTSolvers/      RTSolver / FormalRTSolver + Local EP, spherical Λ,
                   SphericalFormalSolver (+ deferred stubs)
   Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
   Instruments/    beam pattern, MIRO / ALMA

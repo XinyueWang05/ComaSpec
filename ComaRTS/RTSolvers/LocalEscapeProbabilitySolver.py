@@ -39,7 +39,7 @@ where `S` does not.
 What the model leaves out, by construction: coupling between cells (a cell
 never sees its neighbours' `S`), the outer boundary cutting a resonance zone
 short, and the static inner coma where ``v < sigma_v`` and the Sobolev length
-exceeds `r`. `SphericalCoupledEscapeProbabilitySolver` includes all three. The
+exceeds `r`. `SphericalLambdaSolver` includes all three. The
 nucleus is handled exactly, below.
 
 **The nucleus** (`coma.nucleus` with a brightness temperature) is added as an
@@ -51,15 +51,15 @@ nucleus changes the mean intensity by exactly
     ``ΔjBar = (1/2)∫_cone d eta ∫ dy phi_v(y) e^{-τ(y, eta)} [I_N(y) - jBar^ext]``,
 
 ``τ`` being the full optical depth from the cell to the nucleus surface. It is
-computed by the same ray tracing as the coupled solver (`ShellRays.py`) over the
+computed by the same ray tracing as the spherical Λ solver (`ShellRays.py`) over the
 nucleus cone only, so it contains the screening by the inner coma, which a
 Sobolev estimate ``W <beta> B_nu(T_B)`` does not. In a thick line the static
 inner coma absorbs the nucleus continuum across the whole velocity range of
 the outflow (by 17 orders of magnitude at 100 km for Q = 3.7e26 s^-1) and the
 correction vanishes; at low production rates the coma is transparent and it
 tends to the solid-angle term ``W [I_N - jBar^ext]``. Everything else stays
-Sobolev, so the correction equals the nucleus's effect in the coupled solver
-to rounding. It costs one ray family per cell (about a tenth of a coupled
+Sobolev, so the correction equals the nucleus's effect in the spherical Λ solver
+to rounding. It costs one ray family per cell (about a tenth of a spherical Λ
 solve) and is skipped when there is no radiative nucleus.
 
 ``dv/dr`` is taken from the stored cell-center velocities by second-order

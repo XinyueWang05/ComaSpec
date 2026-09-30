@@ -1,4 +1,4 @@
-"""Ray tracing through spherical shells, shared by the escape-probability solvers.
+"""Ray tracing through spherical shells, shared by the population-coupling solvers.
 
 From a point at radius ``r_i`` a ray is followed backwards along ``d``,
 ``eta = d·r_hat`` its direction cosine. At path length ``s`` it is at radius

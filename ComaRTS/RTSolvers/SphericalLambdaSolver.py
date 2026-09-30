@@ -1,13 +1,20 @@
-"""`SphericalCoupledEscapeProbabilitySolver` — shell-to-shell coupling by ray tracing.
+"""`SphericalLambdaSolver` — the Λ operator of a spherical coma by long characteristics.
 
-The local model lets each cell see only itself. Here every cell sees every
-other cell along straight rays through the spherical shells, and the result is
-written as a linear operator on the source functions,
+This is a formal solution of the transfer equation, not an escape-probability
+model: from every cell it integrates ``dI/ds = -α I + j`` along straight rays
+through all spherical shells, at frequency nodes across the receiving line,
+and averages over direction and profile. No Sobolev length, no local
+homogeneity and no escape probability enter; the only errors are quadrature
+errors. Because the result is linear in the source functions it is written as
+the Λ operator,
 
     ``jBar_i = sum_j Λ_ij S_j + jBar^boundary_i``,
 
 ``Λ_ij`` being the fraction of cell ``i``'s profile-weighted, angle-averaged
 mean intensity that originates in cell ``j`` and survives the gas in between.
+In a homologous flow, where the Sobolev result is exact, it reproduces
+`LocalEscapeProbabilitySolver` away from the edges; elsewhere it is the
+reference that solver is checked against.
 
 **Geometry** (`ShellRays.py`). From the center of receiving cell ``i`` (radius ``r_i``), follow
 a ray backwards along ``d``, ``eta = d·r_hat`` its direction cosine. At path
@@ -71,9 +78,10 @@ quadrature nodes inside one receiving cell's computation and are never stored.
 
 `jBar` is accumulated from `E` (no division by the opacity); ``Λ`` and the
 boundary term are returned as diagnostics, with ``Λ S + boundary = jBar``
-wherever `S` is defined. `escape_probability` is the profile- and
-angle-averaged transmission to the far end of the rays, whatever arrives from
-there; without nucleus reflection ``sum_j Λ_ij + escape_i = 1``.
+wherever `S` is defined. The shared `escape_probability` field holds the
+profile- and angle-averaged *transmission* to the far end of the rays,
+whatever arrives from there; without nucleus reflection
+``sum_j Λ_ij + transmission_i = 1``.
 """
 
 from __future__ import annotations
@@ -85,7 +93,7 @@ from .RTSolver import T_CMB, RTSolver, escape_beta
 from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid
 
 
-class SphericalCoupledEscapeProbabilitySolver(RTSolver):
+class SphericalLambdaSolver(RTSolver):
     """``jBar_i = sum_j Λ_ij S_j + jBar^boundary_i`` from rays through the shells.
 
     Directions are Gauss–Legendre in the polar angle: `n_mu` nodes each for the
@@ -187,4 +195,4 @@ class SphericalCoupledEscapeProbabilitySolver(RTSolver):
                 f"background_temperature={self.background_temperature})")
 
 
-__all__ = ["SphericalCoupledEscapeProbabilitySolver"]
+__all__ = ["SphericalLambdaSolver"]

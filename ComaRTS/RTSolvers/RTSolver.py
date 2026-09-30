@@ -25,7 +25,7 @@ emission term of an optically thin layer is ``E Δs <phi_v>``, finite even where
 opacity.
 
 **Inversion.** A negative `K` (population inversion) would need maser
-amplification, which neither escape-probability model represents. Such cells
+amplification, which none of the population-coupling solvers represents. Such cells
 are given ``K = 0`` — they still emit, but neither absorb nor amplify — and are
 flagged in `MeanRadiationField.inverted`.
 """
@@ -115,7 +115,7 @@ class LineState:
     J_ext: float           #: incident intensity B_nu(T_bg) [W m^-2 sr^-1 Hz^-1]
 
 
-# --- numerics shared by the escape-probability models -------------------------
+# --- numerics shared by the population-coupling solvers -------------------------
 
 
 def planck(nu, temperature):

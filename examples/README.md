@@ -14,10 +14,16 @@ Notebooks, in pipeline order:
 - `statistical_equilibrium.ipynb` — `StatisticalEquilibriumSolver`: batched per-cell
   populations from a mechanism list and `jBar`, the two-level closed-form check, the
   response to `jBar`, and a three-level density sweep from the radiative limit to LTE
-- `escape_probability.ipynb` — the two population-coupling RT solvers: the physics of
-  local (Sobolev) and spherical coupled escape probability, `jBar` and `Λ_ij` on the same
+- `LocalEP_vs_spherical_lambda.ipynb` — the population-coupling RT solvers: the physics of
+  local (Sobolev) escape probability and the spherical Λ-operator solver, `jBar` and `Λ_ij` on the same
   coma, a homologous-flow check where Sobolev is exact, where and why the two differ, and
-  the converged `T_ex` from each
+  the converged `T_ex` from each, the nucleus boundary, and a DISORT cross-check of the
+  spherical Λ solver
+- `LocalEP_SphericalLambda_SphericalDisort.ipynb` — the three radiation-field solvers side by
+  side: `jBar`, cost and transmission on one coma, the split of their differences into
+  physics (local vs. spherical) and numerics (DISORT vs. analytic integration, shared
+  direction quadrature), a radiative nucleus, populations converged with each, and what the
+  non-scattering DISORT cross-check refuses
 
 Still to come:
 

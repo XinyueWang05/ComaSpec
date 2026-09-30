@@ -9,7 +9,7 @@ The numerical core is array-oriented. A single `Coma` object owns the radial gri
 ComaRTS v1 implements:
 
 - `LocalEscapeProbabilitySolver`;
-- `SphericalCoupledEscapeProbabilitySolver`;
+- `SphericalLambdaSolver`;
 - `StatisticalEquilibriumSolver`;
 - `SphericalFormalSolver`.
 
@@ -54,7 +54,7 @@ and are C-contiguous unless a backend explicitly requires another layout.
 
 ### 2.5 Stable solver substitution
 
-All population-coupling RT solvers return the same profile-integrated radiation-field contract. This permits Local EP and spherical CEP to be exchanged without changing the rate-equation or iteration logic.
+All population-coupling RT solvers return the same profile-integrated radiation-field contract. This permits Local EP and the spherical Λ solver to be exchanged without changing the rate-equation or iteration logic.
 
 ---
 
@@ -116,7 +116,7 @@ ComaRTS/
 │   ├── RTSolver.py
 │   ├── FormalRTSolver.py
 │   ├── LocalEscapeProbabilitySolver.py
-│   ├── SphericalCoupledEscapeProbabilitySolver.py
+│   ├── SphericalLambdaSolver.py
 │   ├── SphericalFormalSolver.py
 │   ├── MonteCarloRadiationFieldSolver.py
 │   ├── SphericalLambdaSolver.py
@@ -921,7 +921,7 @@ T_{\rm ex}=\frac{h\nu_0/k_B}
 
 ## 10.1 Common profile-integrated result
 
-Local EP and spherical CEP return:
+Local EP and the spherical Λ solver return:
 
 ```python
 jBar.shape == (ncell, ntransition)
@@ -959,7 +959,7 @@ The angularly averaged spherical beta is:
 \frac{1-e^{-\tau_S(\mu)}}{\tau_S(\mu)}d\mu.
 \]
 
-## 10.3 `SphericalCoupledEscapeProbabilitySolver`
+## 10.3 `SphericalLambdaSolver`
 
 Computes profile-integrated shell-to-shell coupling:
 
@@ -1178,7 +1178,7 @@ coma = make_coma(
     nlevel=h2o.nlevel,
 )
 
-rt_solver = SphericalCoupledEscapeProbabilitySolver(...)
+rt_solver = SphericalLambdaSolver(...)
 population_solver = StatisticalEquilibriumSolver(...)
 
 solution = NonLTESolver(
@@ -1204,7 +1204,7 @@ spectrum = SphericalFormalSolver(...).solve(
 assert spectrum.ta.shape == velocity_bins.shape
 ```
 
-Local EP can replace spherical CEP without changing the population or formal-solution calls.
+Local EP can replace the spherical Λ solver without changing the population or formal-solution calls.
 
 ---
 
@@ -1263,7 +1263,7 @@ ComaRTS v1 assumes:
 - isolated molecular lines;
 - Gaussian local line profiles;
 - no explicit line overlap;
-- profile-integrated Local EP or spherical CEP during population iteration;
+- profile-integrated Local EP or the spherical Λ solver during population iteration;
 - stationary local statistical equilibrium by default;
 - observer-frame bins only in the formal spectrum calculation;
 - no implemented Monte Carlo, full spherical Lambda, or plane-parallel DISORT backend.
@@ -1283,7 +1283,7 @@ These are declared physical approximations, not hidden implementation details.
 7. transition mechanisms and rate matrix;
 8. two-level and multilevel statistical equilibrium;
 9. Local EP;
-10. spherical CEP;
+10. spherical Λ solver;
 11. non-LTE iteration controller;
 12. spherical ray tracer and formal solver;
 13. beam convolution and `T_A`;

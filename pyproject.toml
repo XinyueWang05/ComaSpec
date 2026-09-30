@@ -33,6 +33,8 @@ dependencies = [
 # vectorized array operations so these can be swapped in without code changes.
 cupy = ["cupy"]
 jax = ["jax", "jaxlib"]
+# Optional DISORT integrator used only by SphericalDisortSolver (non-scattering cross-check).
+disort = ["pydisort", "torch"]
 dev = ["pytest>=7.0"]
 
 [project.urls]
