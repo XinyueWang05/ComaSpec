@@ -29,11 +29,11 @@ Notebooks, in pipeline order:
   fraction, `⟨β⟩`, `jBar`), which mechanism makes which feature, how the thermalization
   radius scales with Q and how much of that is radiative trapping, what plain Λ-iteration
   costs as the line thickens, and the same controller driven by either RT solver
-- `repro_Lee2011_67P_TwoLevels_CmTests.ipynb` — Lee et al. (2011) 67P at 3.5, 2.5 and
+- `MIRO_67P/repro_Lee2011_67P_TwoLevels_CmTests.ipynb` — Lee et al. (2011) 67P at 3.5, 2.5 and
   1.3 AU with the two-level `Water()`, run once per H₂O–H₂O scheme (`"buffa2000"` table and
   `"buffa2000_fit"` power law): their coma (Figs. 1–2), the w–w and other 1₁₀→1₀₁ rates (Fig. 5),
   `T_ex` (Fig. 6) and populations (Fig. 3), compared with values read from the paper
-- `repo_Lee2011_2Levels_CmTest.ipynb` — the same three 67P cases, two-level `Water()`, comparing
+- `MIRO_67P/repo_Lee2011_2Levels_CmTest.ipynb` — the same three 67P cases, two-level `Water()`, comparing
   two H₂O–H₂O power laws against points read from Lee et al. Figs. 5 and 6: the Buffa et al.
   table fit (`"buffa2000_fit"`, β = −1.00) and the same power law with Lee et al.'s β = −0.17 (`"lee2011"`)
 

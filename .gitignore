@@ -6,6 +6,13 @@ build/
 dist/
 .eggs/
 
+*.pdf
+*.png
+*.jpg
+
+# nominated
+ALMA_3IATLAS/
+
 # Environments
 .venv/
 venv/
