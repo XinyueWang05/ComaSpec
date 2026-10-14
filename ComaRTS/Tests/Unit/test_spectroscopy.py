@@ -22,6 +22,16 @@ from ComaRTS.Spectroscopy.Hitran import Hitran
 from ComaRTS.Spectroscopy.Lamda import Lamda
 from ComaRTS.Spectroscopy.MolecularLine import MolecularLine
 from ComaRTS.Spectroscopy.MolecularData import Water
+from ComaRTS.Spectroscopy.WaterCollisionRates import (
+    BUFFA2000_SIGMA_UL,
+    BUFFA2000_TEMPERATURES,
+    BUFFA2000_FIT_BETA,
+    BUFFA2000_FIT_SIGMA_0,
+    LEE2011_BETA,
+    buffa2000_fit_cross_section,
+    lee2011_cross_section,
+    thermal_speed,
+)
 from ComaRTS.Utils.Constants import c, h, k_B, m_h2o
 from ComaRTS.Utils.Validation import ValidationError
 
@@ -226,3 +236,45 @@ def test_water_is_a_molecule_owning_levels_transitions_and_collisions():
     assert not hasattr(water, "sigma_ul")
     assert not hasattr(water, "pump_lu_1au")
     assert not hasattr(water, "pump_ul_1au")
+
+
+def test_buffa2000_fit_reproduces_buffa_2000_table_1():
+    from scipy.optimize import curve_fit
+
+    def sigma_model(T, sigma_0, beta):
+        return sigma_0 * (T / 100.0) ** beta
+
+    popt, _ = curve_fit(sigma_model, BUFFA2000_TEMPERATURES, BUFFA2000_SIGMA_UL)
+    assert np.allclose(popt, [BUFFA2000_FIT_SIGMA_0, BUFFA2000_FIT_BETA], rtol=1e-6)
+    fit = sigma_model(BUFFA2000_TEMPERATURES, *popt)
+    assert np.all(np.abs(fit / BUFFA2000_SIGMA_UL - 1.0) < 0.2)
+
+
+def test_water_water_rate_matches_buffa_2000_equation_12():
+    # Buffa et al. (2000) eq. (12): C [cm^3 s^-1] = 4.831e-13 sigma [A^2] sqrt(T).
+    data = Water().collision_datasets[0]
+    T = BUFFA2000_TEMPERATURES
+    expected = 4.831e-13 * BUFFA2000_SIGMA_UL * 1.0e20 * np.sqrt(T) * 1.0e-6   # m^3 s^-1
+    assert np.allclose(data.deexcitation_rate(T), expected, rtol=5e-3)
+
+
+def test_water_collision_sources():
+    buffa = Water().collision_datasets[0]
+    assert "Buffa" in buffa.source
+    assert np.allclose(buffa.deexcitation_rate([5.0, 1000.0]),
+                       buffa.deexcitation_rate([100.0, 800.0]))   # held, not extrapolated
+
+    fit = Water(collisions="buffa2000_fit").collision_datasets[0]
+    T = np.array([5.0, 20.0, 150.0, 750.0])
+    assert np.allclose(fit.deexcitation_rate(T),
+                       thermal_speed(T) * buffa2000_fit_cross_section(T), rtol=1e-3)
+
+    # lee2011: the same power law (same sigma_0) with beta = -0.17.
+    lee = Water(collisions="lee2011").collision_datasets[0]
+    T = np.array([5.0, 20.0, 60.0, 300.0])
+    expected = thermal_speed(T) * BUFFA2000_FIT_SIGMA_0 * (T / 100.0) ** LEE2011_BETA
+    assert np.allclose(lee.deexcitation_rate(T), expected, rtol=1e-3)
+    assert np.allclose(lee2011_cross_section(T) * thermal_speed(T), expected)
+
+    with pytest.raises(ValueError):
+        Water(collisions="nope")

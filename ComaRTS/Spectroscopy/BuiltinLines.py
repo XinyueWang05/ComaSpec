@@ -26,7 +26,7 @@ class BuiltinLines:
         g_upper=9.0,
         E_lower=0.0,                # take the lower level as the energy zero
         E_upper=h * _NU_H2O_ORTHO_557,
-        sigma_ul=2.924e-18,     # m^2, w-w de-excitation cross-section
+        sigma_ul=2.924e-18,     # m^2, w-w de-excitation cross-section at 100 K (Buffa et al. 2000, Table 1)
         pump_lu_1au=1.654e-5,   # s^-1, solar pumping l->u at 1 AU
         pump_ul_1au=1.423e-5,   # s^-1, solar pumping u->l at 1 AU
     )
