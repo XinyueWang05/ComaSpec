@@ -44,9 +44,10 @@ Still to come:
 - `simple_observation.py` — carry the converged coma through to an antenna-temperature
   spectrum `T_A(v)`
 
-Notebooks expect to be run from this directory (they put the repository root on
-`sys.path`, so ComaRTS need not be installed):
+Notebooks expect to be run from the directory they live in (they put the repository root
+on `sys.path`, so ComaRTS need not be installed):
 
 ```bash
 cd examples && jupyter lab rates_water.ipynb
+cd examples/MIRO_67P && jupyter lab repro_Lee2011_67P_TwoLevels_CmTests.ipynb
 ```
