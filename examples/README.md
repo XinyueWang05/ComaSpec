@@ -24,6 +24,11 @@ Notebooks, in pipeline order:
   physics (local vs. spherical) and numerics (DISORT vs. analytic integration, shared
   direction quadrature), a radiative nucleus, populations converged with each, and what the
   non-scattering DISORT cross-check refuses
+- `nonLTE_water_vs_production_rate.ipynb` — `NonLTESolver`: the converged non-LTE solution
+  for ortho-H₂¹⁶O 557 GHz at Q = 10²⁶–10³⁰ s⁻¹, the excitation structure (`T_ex`, upper-level
+  fraction, `⟨β⟩`, `jBar`), which mechanism makes which feature, how the thermalization
+  radius scales with Q and how much of that is radiative trapping, what plain Λ-iteration
+  costs as the line thickens, and the same controller driven by either RT solver
 
 Still to come:
 
