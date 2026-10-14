@@ -61,6 +61,11 @@ def make_field(coma, molecule, jbar=1.0e-18):
     )
 
 
+def solve_cells(system):
+    """Solve each cell's ``(nlevel, nlevel)`` system; `rhs` is batched as vectors."""
+    return np.linalg.solve(system.matrix, system.rhs[..., None])[..., 0]
+
+
 def three_level_molecule():
     """A ladder 0 <-> 1 <-> 2 with two transitions and no collision tables.
 
@@ -413,7 +418,7 @@ def test_any_normalization_row_gives_the_same_populations():
     for row in range(molecule.nlevel):
         system = builder.build(coma=coma, molecule=molecule, radiation_field=field,
                                normalization_level=row)
-        solutions.append(np.linalg.solve(system.matrix, system.rhs))
+        solutions.append(solve_cells(system))
     for populations in solutions[1:]:
         assert np.allclose(populations, solutions[0], rtol=1e-8)
     assert np.allclose(solutions[0].sum(axis=1), coma.total_density)
@@ -437,7 +442,7 @@ def test_empty_cells_stay_solvable_and_solve_to_zero():
     system = builder.build(coma=coma, molecule=molecule, radiation_field=field)
 
     assert not system.active[1] and system.active[0]
-    populations = np.linalg.solve(system.matrix, system.rhs)   # would be singular
+    populations = solve_cells(system)   # would be singular
     assert np.allclose(populations[1], 0.0)
     assert np.allclose(populations.sum(axis=1), coma.total_density)
 
@@ -454,7 +459,7 @@ def test_two_level_closed_form_matches_the_matrix_solution():
     P_ul = system.pair_rates[:, upper, lower]
     n_tot = coma.total_density
 
-    populations = np.linalg.solve(system.matrix, system.rhs)
+    populations = solve_cells(system)
     assert np.allclose(populations[:, upper], n_tot * P_lu / (P_lu + P_ul), rtol=1e-10)
     assert np.allclose(populations[:, lower], n_tot * P_ul / (P_lu + P_ul), rtol=1e-10)
 
@@ -466,7 +471,7 @@ def test_collision_dominated_populations_approach_the_boltzmann_ratio():
         [SpontaneousEmission(), WaterWaterCollision()])
     system = builder.build(coma=coma, molecule=molecule,
                            radiation_field=make_field(coma, molecule, 0.0))
-    populations = np.linalg.solve(system.matrix, system.rhs)
+    populations = solve_cells(system)
 
     ratio = populations[:, line.level_upper] / populations[:, line.level_lower]
     boltzmann = (line.g_upper / line.g_lower) * np.exp(

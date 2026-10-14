@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.integrate import trapezoid
 
 from ComaRTS.Spectroscopy.GaussianLineProfile import GaussianLineProfile, LineProfileWeights
 from ComaRTS.Spectroscopy.LineProfile import LineProfile
@@ -47,7 +48,7 @@ def test_profile_evaluates_normalized_phi_on_frequency_grid():
     assert phi.shape == nu.shape
     assert phi.dtype == np.float64
     assert phi.flags["C_CONTIGUOUS"]
-    assert np.isclose(np.trapz(phi, nu), 1.0, rtol=1.0e-5)
+    assert np.isclose(trapezoid(phi, nu), 1.0, rtol=1.0e-5)
     assert np.isclose(phi.max(), 1.0 / (np.sqrt(2.0 * np.pi) * sigma_nu), rtol=1.0e-5)
     assert np.isclose(phi.max() * sigma_nu, 1.0 / np.sqrt(2.0 * np.pi), rtol=1.0e-5)
 

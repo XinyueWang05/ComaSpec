@@ -14,7 +14,9 @@ def test_test_tree_has_required_domains():
 
 
 def test_pytest_runner_uses_comarts_tests(pytestconfig):
-    assert str(pytestconfig.rootpath).endswith("ComaRTS")
+    project_root = Path(__file__).resolve().parents[3]
+    assert pytestconfig.rootpath.resolve() == project_root
+    assert (project_root / "pyproject.toml").is_file()
 
     configured_paths = {str(path) for path in pytestconfig.getini("testpaths")}
     assert configured_paths == {"ComaRTS/Tests"}
