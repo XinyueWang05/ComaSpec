@@ -116,6 +116,39 @@ def test_electron_biver_temperature_regimes_and_positive_density():
     assert np.allclose(t_e[outer], t_emax)           # hot plateau outside
 
 
+def test_electron_scaling_factors_x_ne_and_x_re():
+    r = np.geomspace(1e3, 1e9, 80)
+    q, r_h = 1.0e29, 1.0
+    v = VelocityProfile().evaluate(r)
+    T = TemperatureProfile().evaluate(r)
+    kw = dict(xcell=r, velocity=v, temperature=T, production_rate=q, heliocentric_distance=r_h)
+    floor = 5.0e6 * r_h**-2
+
+    default = ElectronProfile()
+    assert (default.x_re, default.x_ne) == (1.0, 1.0)
+
+    # x_ne scales the ionospheric term only; the solar-wind floor is unscaled
+    n_1, t_1 = ElectronProfile(x_ne=1.0).evaluate(**kw)
+    n_02, t_02 = ElectronProfile(x_ne=0.2).evaluate(**kw)
+    assert np.allclose(t_02, t_1)
+    assert np.allclose(n_02 - floor, 0.2 * (n_1 - floor), rtol=1e-12)
+    n_0, _ = ElectronProfile(x_ne=0.0).evaluate(**kw)
+    assert np.allclose(n_0, floor)
+
+    # x_re moves the contact surface (and the recombination scale) outward
+    x_re = 2.0
+    _, t_e = ElectronProfile(x_re=x_re).evaluate(**kw)
+    r_cs = x_re * 1.125e6 * (1e-29 * q) ** 0.75
+    inner, outer = r < r_cs, r >= 2.0 * r_cs
+    assert inner.any() and outer.any()
+    assert np.allclose(t_e[inner], T[inner])
+    assert np.allclose(t_e[outer], 1.0e4)
+
+    for bad in (dict(x_re=0.0), dict(x_re=np.nan), dict(x_ne=-0.1), dict(x_ne=np.inf)):
+        with pytest.raises(ValueError):
+            ElectronProfile(**bad)
+
+
 def test_comafactory_builds_valid_coma():
     coma = make_coma(ncell=8, r_nucleus=1e3, r_outer=1e6,
                      production_rate=1e28, heliocentric_distance=1.5, nlevel=2)
