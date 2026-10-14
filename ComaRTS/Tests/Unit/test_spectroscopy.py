@@ -182,12 +182,22 @@ def test_builtin_lines_are_ready_made_attributes_and_constants():
     assert H2O_ORTHO_557.pump_ul_1au == 1.423e-5
 
 
-def test_lamda_reader_yields_equivalent_molecular_line():
+def test_lamda_reader_yields_an_equivalent_molecular_line():
+    # The LAMDA ortho-H2O file (Daniel et al. 2011, JPL spectroscopy) and the
+    # built-in line describe the same transition with slightly different data:
+    # LAMDA A_ul = 3.458e-3 s^-1 vs 3.497e-3 s^-1, and LAMDA energies are
+    # measured from the para ground state (1_01 at 23.79 cm^-1).
     built_in = H2O_ORTHO_557
-    from_lamda = Lamda.read("h2o.dat", transition="1_10-1_01")
+    from_lamda = Lamda.read("oh2o@daniel.dat", transition="1_10-1_01")
 
-    assert from_lamda is not built_in
-    assert_equivalent_line(from_lamda, built_in)
+    assert isinstance(from_lamda, MolecularLine)
+    assert from_lamda.label == "1_1_0-1_0_1"
+    assert from_lamda.nu_ul == pytest.approx(built_in.nu_ul, rel=1e-6)
+    assert from_lamda.A_ul == pytest.approx(built_in.A_ul, rel=0.02)
+    assert (from_lamda.g_lower, from_lamda.g_upper) == (built_in.g_lower, built_in.g_upper)
+    assert from_lamda.E_upper - from_lamda.E_lower == pytest.approx(
+        built_in.E_upper - built_in.E_lower, rel=1e-5)
+    assert from_lamda.B_ul == pytest.approx(built_in.B_ul, rel=0.02)
 
 
 def test_hitran_and_cdms_reader_interfaces_are_stubs():
