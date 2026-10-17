@@ -1,9 +1,11 @@
-# ComaRTS
+# ComaRTS — Coma Atmospheric Radiative Transfer Simulator
 
-A physics-first framework for non-LTE molecular excitation and spectral-line
-radiative transfer in cometary comae, planetary atmospheres, and other
-astrophysical media. The first application is sub-millimeter water lines in
-cometary comae.
+A modular radiative transfer simulator for cometary atmospheres and planetary
+plume ejecta, with extensible solvers and high-performance computing.
+
+ComaRTS treats non-LTE molecular excitation and spectral-line radiative
+transfer. The first application is sub-millimeter water lines in cometary
+comae.
 
 ComaRTS is designed around the underlying physics: physical entities are
 first-class objects (`Coma`, `MolecularLine`, `MeanRadiationField`, `Spectrum`),

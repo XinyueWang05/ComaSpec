@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "comarts"
 version = "0.0.1"
-description = "ComaRTS — a physics-first framework for non-LTE molecular excitation and spectral-line radiative transfer in cometary comae and other astrophysical media"
+description = "ComaRTS (Coma Atmospheric Radiative Transfer Simulator) — a modular radiative transfer simulator for cometary atmospheres and planetary plume ejecta, with extensible solvers and high-performance computing."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }

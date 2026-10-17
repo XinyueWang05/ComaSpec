@@ -2,7 +2,9 @@
 
 ## 1. Purpose
 
-**ComaRTS** is a Python framework for non-LTE molecular excitation and spectral-line radiative transfer in expanding cometary comae.
+**ComaRTS** (Coma Atmospheric Radiative Transfer Simulator) — a modular radiative transfer simulator for cometary atmospheres and planetary plume ejecta, with extensible solvers and high-performance computing.
+
+ComaRTS is a Python framework for non-LTE molecular excitation and spectral-line radiative transfer in expanding cometary comae.
 
 The numerical core is array-oriented. A single `Coma` object owns the radial grid, macroscopic coma profiles, fractional level populations, and level number densities. Spectroscopic objects own molecular and transition constants. Solver objects own numerical algorithms and configuration.
 
