@@ -7,6 +7,7 @@ from .BuiltinLines import (
     NH3_572,
     OH_1667,
 )
+from .BuiltinPumping import ZAKHAROV2007_ORTHO_H2O, BuiltinPumping
 from .CDMS import CDMS
 from .CollisionData import CollisionData
 from .EnergyLevel import EnergyLevel
@@ -17,9 +18,12 @@ from .LineOptics import LineOptics, LineOpticsResult, SourceFunction
 from .LineProfile import LineProfile
 from .MolecularLine import MolecularLine
 from .MolecularData import Water
+from .Psg import Psg, PsgData
+from .SolarPumpingMatrix import SolarPumpingMatrix
 
 __all__ = [
     "BuiltinLines",
+    "BuiltinPumping",
     "CDMS",
     "CO_115",
     "CO_230",
@@ -37,6 +41,10 @@ __all__ = [
     "MolecularLine",
     "NH3_572",
     "OH_1667",
+    "Psg",
+    "PsgData",
+    "SolarPumpingMatrix",
     "SourceFunction",
     "Water",
+    "ZAKHAROV2007_ORTHO_H2O",
 ]

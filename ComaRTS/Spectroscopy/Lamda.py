@@ -154,16 +154,18 @@ class LamdaData:
         return self._make_line(k, species or default_species(self.source))
 
     def molecule(self, *, species=None, collision_partners=(), reduced_mass=None,
-                 collider_mass=m_h2o, collision_cross_section=None):
+                 collider_mass=m_h2o, collision_cross_section=None, solar_pumping=None):
         """Build a `Molecule` with every level and radiative line in the file.
 
         `collision_partners` names the LAMDA tables to attach as `CollisionData`
         (none by default: the coma collider, H2O, is not in LAMDA). The
         molecule-level `reduced_mass` defaults to the pair with `collider_mass`
         (H2O), the value used by hard-sphere and thermalizing collision models.
-        Files listed in `SPIN_ISOMER_FILES` (``oh2o``, ``ph2o``) are tagged with
+        Files listed in `SPIN_ISOMER_FILES` (``oh2o``, ``ph2o``, ``a-ch3oh``, ``e-ch3oh``) are tagged with
         their parent species and spin isomer. `collision_cross_section` [m^2]
-        is passed to the `Molecule` for `ThermalizingCollision`.
+        is passed to the `Molecule` for `ThermalizingCollision`; a
+        `solar_pumping` `SolarPumpingMatrix` is mapped onto the levels
+        (``match="auto"``, see `Molecule.attach_solar_pumping`).
         """
         parent, spin_isomer = SPIN_ISOMER_FILES.get(default_species(self.source), (None, None))
         species = species or default_species(self.source)
@@ -190,7 +192,7 @@ class LamdaData:
         mass = self.mass
         if reduced_mass is None:
             reduced_mass = mass * collider_mass / (mass + collider_mass)
-        return Molecule(
+        molecule = Molecule(
             name=species,
             levels=levels,
             transitions=lines,
@@ -203,6 +205,9 @@ class LamdaData:
             metadata={"source": str(self.source), "lamda_name": self.name,
                       "collision_partners_available": self.partners},
         )
+        if solar_pumping is not None:
+            molecule.attach_solar_pumping(solar_pumping)
+        return molecule
 
     def _make_line(self, k, species):
         i, j = int(self.line_upper[k]), int(self.line_lower[k])
@@ -222,7 +227,8 @@ class LamdaData:
 
 
 #: LAMDA file stems that hold one nuclear-spin isomer: stem -> (parent, spin_isomer).
-SPIN_ISOMER_FILES = {"oh2o": ("H2O", "ortho"), "ph2o": ("H2O", "para")}
+SPIN_ISOMER_FILES = {"oh2o": ("H2O", "ortho"), "ph2o": ("H2O", "para"),
+                     "a-ch3oh": ("CH3OH", "A"), "e-ch3oh": ("CH3OH", "E")}
 
 
 def default_species(path):
@@ -263,12 +269,12 @@ class Lamda:
 
     @staticmethod
     def read_molecule(path, *, species=None, collision_partners=(), reduced_mass=None,
-                      collider_mass=m_h2o, collision_cross_section=None):
+                      collider_mass=m_h2o, collision_cross_section=None, solar_pumping=None):
         """The whole file as a `Molecule` (see `LamdaData.molecule`)."""
         return Lamda.parse(path).molecule(
             species=species, collision_partners=collision_partners,
             reduced_mass=reduced_mass, collider_mass=collider_mass,
-            collision_cross_section=collision_cross_section)
+            collision_cross_section=collision_cross_section, solar_pumping=solar_pumping)
 
 
 # ---------------------------------------------------------------------------

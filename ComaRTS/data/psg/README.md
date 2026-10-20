@@ -59,8 +59,23 @@ solar spectrum at 1 AU and a heliocentric velocity of +10 km/s.
 * **Weights.** PSG weights include nuclear spin: ×6 for HDO and ×4 for CH3OH relative to LAMDA; the
   H2O weights agree. A constant factor per species leaves level ratios unchanged.
 * **Level sets.** PSG has more HDO (90 vs 30) and CH3OH (1 339 vs 512) levels than LAMDA. Restricting
-  the PSG pumping to the LAMDA levels drops the part that lands above them: ~3.6 % (HDO) and ~7 %
-  (CH3OH) of the pumping out of the LAMDA levels, weighted by LTE populations at 70 K.
+  the PSG pumping to the LAMDA levels drops the part that lands above them. Weighted by LTE
+  populations at 70 K, that is 3.6 % (HDO) and 0.9 % (A- and E-CH3OH) of the pumping out of the
+  LAMDA levels; averaged over the levels without weights it is ~7 % for CH3OH, up to ~50 % for
+  the highest LAMDA levels. The PSG H2O levels all lie within LAMDA's, so nothing is dropped.
+
+## Reading the files
+
+`ComaRTS.Spectroscopy.Psg` (`Psg.parse`, `Psg.read_pumping`, `Psg.read_molecule`) reads these
+files; `Psg.read_pumping` returns a `SolarPumpingMatrix` whose levels carry their spin isomer
+(`ortho`/`para`, `A`/`E`), so one matrix maps onto either LAMDA species:
+
+    pump = Psg.read_pumping("h2o.txt")
+    p_h2o = Lamda.read_molecule("ph2o@daniel.dat", solar_pumping=pump)   # para levels, by energy
+
+CH3OH levels are labelled like LAMDA (`J K A-|E2` -> `J_-K`, `J K A+|E1` -> `J_K`) and matched
+by label; H2O and HDO levels (no quanta) are labelled `psg:<ID>` and matched by energy. Two
+degenerate HDO "lines" with zero frequency (A < 1e-19 s⁻¹) are skipped when a molecule is built.
 
 Cite Villanueva, G. L., et al. 2011, Icarus, 216, 227 (as the database page asks), Villanueva, G. L.,
 Smith, M. D., Protopapa, S., Faggi, S., & Mandell, A. M. 2018, JQSRT, 217, 86 (PSG), and the sources
