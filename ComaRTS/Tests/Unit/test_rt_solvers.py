@@ -21,7 +21,7 @@ from ComaRTS.Populations.StatisticalEquilibriumSolver import StatisticalEquilibr
 from ComaRTS.Rates.RadiativeAbsorption import RadiativeAbsorption
 from ComaRTS.Rates.SpontaneousEmission import SpontaneousEmission
 from ComaRTS.Rates.StimulatedEmission import StimulatedEmission
-from ComaRTS.Rates.WaterWaterCollision import WaterWaterCollision
+from ComaRTS.Rates.MolecularCollision import MolecularCollision
 from ComaRTS.Results.MeanRadiationField import MeanRadiationField
 from ComaRTS.RTSolvers import (
     LocalEscapeProbabilitySolver,
@@ -145,7 +145,7 @@ def test_either_solver_feeds_statistical_equilibrium_unchanged(solver_cls):
     molecule = Water()
     coma = outflow_coma(molecule, ncell=12)
     se = StatisticalEquilibriumSolver([SpontaneousEmission(), StimulatedEmission(),
-                                       RadiativeAbsorption(), WaterWaterCollision()])
+                                       RadiativeAbsorption(), MolecularCollision()])
     populations = se.solve(coma, molecule, solver_cls().solve(coma, molecule))
     assert np.allclose(populations.sum(axis=1), coma.total_density)
 

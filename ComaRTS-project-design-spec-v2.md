@@ -104,8 +104,9 @@ ComaRTS/
 │   ├── SpontaneousEmission.py
 │   ├── StimulatedEmission.py
 │   ├── RadiativeAbsorption.py
-│   ├── WaterWaterCollision.py
-│   ├── WaterElectronCollision.py
+│   ├── MolecularCollision.py
+│   ├── ThermalizingCollision.py
+│   ├── ElectronCollision.py
 │   ├── SolarPumping.py
 │   ├── PhotochemicalRates.py
 │   └── RateMatrixBuilder.py

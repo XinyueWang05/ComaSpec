@@ -19,8 +19,8 @@ from ComaRTS.Rates.RadiativeAbsorption import RadiativeAbsorption
 from ComaRTS.Rates.SolarPumping import SolarPumping
 from ComaRTS.Rates.SpontaneousEmission import SpontaneousEmission
 from ComaRTS.Rates.StimulatedEmission import StimulatedEmission
-from ComaRTS.Rates.WaterElectronCollision import WaterElectronCollision
-from ComaRTS.Rates.WaterWaterCollision import WaterWaterCollision
+from ComaRTS.Rates.ElectronCollision import ElectronCollision
+from ComaRTS.Rates.MolecularCollision import MolecularCollision
 from ComaRTS.Results.MeanRadiationField import MeanRadiationField
 from ComaRTS.Spectroscopy.MolecularData import Water
 from ComaRTS.Spectroscopy.MolecularLine import MolecularLine
@@ -34,8 +34,8 @@ def full_model():
         SpontaneousEmission(),
         StimulatedEmission(),
         RadiativeAbsorption(),
-        WaterWaterCollision(),
-        WaterElectronCollision(),
+        MolecularCollision(),
+        ElectronCollision(),
         SolarPumping(),
     ]
 
@@ -166,7 +166,7 @@ def test_low_density_line_is_subthermal():
     coma, molecule = make_coma(), Water()
     line = molecule.transitions[0]
     populations = StatisticalEquilibriumSolver(
-        [SpontaneousEmission(), WaterWaterCollision()]
+        [SpontaneousEmission(), MolecularCollision()]
     ).solve(coma, molecule, planck_field(coma, molecule))
 
     ratio = populations[:, line.level_upper] / populations[:, line.level_lower]

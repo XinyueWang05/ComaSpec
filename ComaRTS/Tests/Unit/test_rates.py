@@ -20,8 +20,8 @@ from ComaRTS.Rates.SolarPumping import SolarPumping
 from ComaRTS.Rates.SpontaneousEmission import SpontaneousEmission
 from ComaRTS.Rates.StimulatedEmission import StimulatedEmission
 from ComaRTS.Rates.TransitionMechanism import TransitionMechanism
-from ComaRTS.Rates.WaterElectronCollision import WaterElectronCollision
-from ComaRTS.Rates.WaterWaterCollision import WaterWaterCollision
+from ComaRTS.Rates.ElectronCollision import ElectronCollision
+from ComaRTS.Rates.MolecularCollision import MolecularCollision
 from ComaRTS.Results.MeanRadiationField import MeanRadiationField
 from ComaRTS.Spectroscopy.CollisionData import CollisionData
 from ComaRTS.Spectroscopy.MolecularData import Water
@@ -35,8 +35,8 @@ ALL_MECHANISMS = (
     SpontaneousEmission,
     StimulatedEmission,
     RadiativeAbsorption,
-    WaterWaterCollision,
-    WaterElectronCollision,
+    MolecularCollision,
+    ElectronCollision,
     SolarPumping,
 )
 
@@ -203,7 +203,7 @@ def test_water_water_uses_the_tabulated_coefficient_at_the_gas_temperature():
     line = molecule.transitions[0]
     data = molecule.collision_datasets[0]
 
-    rates = WaterWaterCollision().evaluate(
+    rates = MolecularCollision().evaluate(
         coma=coma, molecule=molecule, radiation_field=None)
 
     k_ul = np.interp(coma.gas_temperature, data.temperatures, data.k_ul)
@@ -214,7 +214,7 @@ def test_water_water_uses_the_tabulated_coefficient_at_the_gas_temperature():
 def test_water_water_falls_back_to_the_kinetic_cross_section_without_a_table():
     coma, molecule = make_coma(t_gas=60.0), three_level_molecule()
     assert molecule.collision_datasets == []
-    rates = WaterWaterCollision().evaluate(
+    rates = MolecularCollision().evaluate(
         coma=coma, molecule=molecule, radiation_field=None)
 
     T = coma.gas_temperature
@@ -228,9 +228,9 @@ def test_water_water_falls_back_to_the_kinetic_cross_section_without_a_table():
 def test_water_water_scales_linearly_with_the_collider_density():
     molecule = Water()
     line = molecule.transitions[0]
-    thin = WaterWaterCollision().evaluate(
+    thin = MolecularCollision().evaluate(
         coma=make_coma(n_tot=1.0e8), molecule=molecule, radiation_field=None)
-    thick = WaterWaterCollision().evaluate(
+    thick = MolecularCollision().evaluate(
         coma=make_coma(n_tot=1.0e10), molecule=molecule, radiation_field=None)
     assert np.allclose(100.0 * thin[:, line.level_upper, line.level_lower],
                        thick[:, line.level_upper, line.level_lower], rtol=1e-12)
@@ -239,8 +239,8 @@ def test_water_water_scales_linearly_with_the_collider_density():
 def test_collisional_reverse_rates_obey_detailed_balance():
     coma, molecule = make_coma(t_gas=60.0, t_electron=250.0), three_level_molecule()
     cases = (
-        (WaterWaterCollision(), coma.gas_temperature),
-        (WaterElectronCollision(), coma.electron_temperature),
+        (MolecularCollision(), coma.gas_temperature),
+        (ElectronCollision(), coma.electron_temperature),
     )
     for mechanism, temperature in cases:
         rates = mechanism.evaluate(coma=coma, molecule=molecule, radiation_field=None)
@@ -261,20 +261,20 @@ def test_water_water_rejects_a_table_stored_for_the_reversed_level_pair():
                       temperatures=[10.0, 100.0], k_ul=[1.0e-16, 2.0e-16])
     ]
     with pytest.raises(ValidationError, match="reversed"):
-        WaterWaterCollision().evaluate(
+        MolecularCollision().evaluate(
             coma=make_coma(), molecule=molecule, radiation_field=None)
 
 
 def test_electron_collisions_read_the_electron_fields_not_the_neutral_ones():
     molecule = Water()
     line = molecule.transitions[0]
-    baseline = WaterElectronCollision().evaluate(
+    baseline = ElectronCollision().evaluate(
         coma=make_coma(t_gas=50.0, t_electron=200.0, n_electron=1.0e5),
         molecule=molecule, radiation_field=None)
-    hotter_gas = WaterElectronCollision().evaluate(
+    hotter_gas = ElectronCollision().evaluate(
         coma=make_coma(t_gas=150.0, t_electron=200.0, n_electron=1.0e5),
         molecule=molecule, radiation_field=None)
-    hotter_electrons = WaterElectronCollision().evaluate(
+    hotter_electrons = ElectronCollision().evaluate(
         coma=make_coma(t_gas=50.0, t_electron=400.0, n_electron=1.0e5),
         molecule=molecule, radiation_field=None)
 
@@ -286,7 +286,7 @@ def test_electron_collisions_read_the_electron_fields_not_the_neutral_ones():
 def test_electron_collisions_follow_the_born_dipole_model():
     coma, molecule = make_coma(t_electron=200.0), Water()
     line = molecule.transitions[0]
-    rates = WaterElectronCollision().evaluate(
+    rates = ElectronCollision().evaluate(
         coma=coma, molecule=molecule, radiation_field=None)
 
     T_e = coma.electron_temperature
@@ -306,7 +306,7 @@ def test_electron_collisions_prefer_a_tabulated_dataset():
                       level_upper=line.level_upper, level_lower=line.level_lower,
                       temperatures=[100.0, 300.0], k_ul=[1.0e-12, 3.0e-12])
     ]
-    rates = WaterElectronCollision().evaluate(
+    rates = ElectronCollision().evaluate(
         coma=coma, molecule=molecule, radiation_field=None)
     k_ul = np.interp(coma.electron_temperature, [100.0, 300.0], [1.0e-12, 3.0e-12])
     assert np.allclose(rates[:, line.level_upper, line.level_lower],
@@ -438,7 +438,7 @@ def test_empty_cells_stay_solvable_and_solve_to_zero():
     coma, molecule = make_coma(), Water()
     coma.props[IDEN, 1] = 0.0
     field = make_field(coma, molecule)
-    builder = RateMatrixBuilder([WaterWaterCollision(), WaterElectronCollision()])
+    builder = RateMatrixBuilder([MolecularCollision(), ElectronCollision()])
     system = builder.build(coma=coma, molecule=molecule, radiation_field=field)
 
     assert not system.active[1] and system.active[0]
@@ -468,7 +468,7 @@ def test_collision_dominated_populations_approach_the_boltzmann_ratio():
     coma, molecule = make_coma(n_tot=1.0e18, t_gas=80.0), Water()
     line = molecule.transitions[0]
     builder = RateMatrixBuilder(
-        [SpontaneousEmission(), WaterWaterCollision()])
+        [SpontaneousEmission(), MolecularCollision()])
     system = builder.build(coma=coma, molecule=molecule,
                            radiation_field=make_field(coma, molecule, 0.0))
     populations = solve_cells(system)
@@ -546,8 +546,8 @@ def test_all_rates_are_per_second_at_expected_magnitudes():
     assert np.allclose(
         SpontaneousEmission().evaluate(
             coma=coma, molecule=molecule, radiation_field=field)[down], 3.497e-3)
-    for cls in (StimulatedEmission, RadiativeAbsorption, WaterWaterCollision,
-                WaterElectronCollision, SolarPumping):
+    for cls in (StimulatedEmission, RadiativeAbsorption, MolecularCollision,
+                ElectronCollision, SolarPumping):
         rates = cls().evaluate(coma=coma, molecule=molecule, radiation_field=field)
         active = rates[np.nonzero(rates)]
         assert np.all(active > 1.0e-12) and np.all(active < 1.0e3)

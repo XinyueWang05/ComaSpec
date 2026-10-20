@@ -24,8 +24,8 @@ from ComaRTS.Populations.StatisticalEquilibriumSolver import StatisticalEquilibr
 from ComaRTS.Rates.RadiativeAbsorption import RadiativeAbsorption
 from ComaRTS.Rates.SpontaneousEmission import SpontaneousEmission
 from ComaRTS.Rates.StimulatedEmission import StimulatedEmission
-from ComaRTS.Rates.WaterElectronCollision import WaterElectronCollision
-from ComaRTS.Rates.WaterWaterCollision import WaterWaterCollision
+from ComaRTS.Rates.ElectronCollision import ElectronCollision
+from ComaRTS.Rates.MolecularCollision import MolecularCollision
 from ComaRTS.Results.MeanRadiationField import MeanRadiationField
 from ComaRTS.RTSolvers import LocalEscapeProbabilitySolver, SphericalLambdaSolver
 from ComaRTS.RTSolvers.RTSolver import planck
@@ -44,8 +44,8 @@ def model():
         SpontaneousEmission(),
         StimulatedEmission(),
         RadiativeAbsorption(),
-        WaterWaterCollision(),
-        WaterElectronCollision(),
+        MolecularCollision(),
+        ElectronCollision(),
     ]
 
 

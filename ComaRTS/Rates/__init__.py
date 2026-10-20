@@ -7,8 +7,9 @@ the plain list handed to the non-LTE solver::
         SpontaneousEmission(),
         StimulatedEmission(),
         RadiativeAbsorption(),
-        WaterWaterCollision(),
-        WaterElectronCollision(),
+        MolecularCollision(),         # state-to-state rates, or ...
+        # ThermalizingCollision(),    # ... n_H2O sigma <v> to Boltzmann (HDO, CH3OH)
+        ElectronCollision(),
         SolarPumping(),
         # PhotochemicalRates(),   # off by default
     ]
@@ -20,9 +21,10 @@ from .RateMatrixBuilder import RateMatrixBuilder, RateSystem
 from .SolarPumping import SolarPumping
 from .SpontaneousEmission import SpontaneousEmission
 from .StimulatedEmission import StimulatedEmission
+from .ThermalizingCollision import ThermalizingCollision
 from .TransitionMechanism import TransitionMechanism
-from .WaterElectronCollision import WaterElectronCollision
-from .WaterWaterCollision import WaterWaterCollision
+from .ElectronCollision import ElectronCollision
+from .MolecularCollision import MolecularCollision
 
 __all__ = [
     "PhotochemicalRates",
@@ -32,7 +34,8 @@ __all__ = [
     "SolarPumping",
     "SpontaneousEmission",
     "StimulatedEmission",
+    "ThermalizingCollision",
     "TransitionMechanism",
-    "WaterElectronCollision",
-    "WaterWaterCollision",
+    "ElectronCollision",
+    "MolecularCollision",
 ]

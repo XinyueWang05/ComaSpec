@@ -10,7 +10,7 @@ from ComaRTS.Profiles.DensityProfile import DensityProfile
 from ComaRTS.Profiles.ElectronProfile import ElectronProfile
 from ComaRTS.Profiles.TemperatureProfile import TemperatureProfile
 from ComaRTS.Profiles.VelocityProfile import VelocityProfile
-from ComaRTS.Rates.WaterWaterCollision import WaterWaterCollision
+from ComaRTS.Rates.MolecularCollision import MolecularCollision
 from ComaRTS.Spectroscopy.Lamda import Lamda
 from ComaRTS.Spectroscopy.MolecularData import Water
 from ComaRTS.Utils.Indices import IDEN
@@ -124,10 +124,10 @@ def test_water_collisions_scale_with_the_collider_not_the_modelled_density():
     rates = {}
     for q in (Q_W / 4, Q_W / 400):
         coma = build(para_like, production_rate=q, background=BackgroundGas(production_rate=Q_W))
-        rates[q] = WaterWaterCollision().evaluate(coma=coma, molecule=para_like, radiation_field=None)
+        rates[q] = MolecularCollision().evaluate(coma=coma, molecule=para_like, radiation_field=None)
     assert np.array_equal(rates[Q_W / 4], rates[Q_W / 400])
     double = build(para_like, production_rate=Q_W / 4, background=BackgroundGas(production_rate=2 * Q_W))
-    rates2 = WaterWaterCollision().evaluate(coma=double, molecule=para_like, radiation_field=None)
+    rates2 = MolecularCollision().evaluate(coma=double, molecule=para_like, radiation_field=None)
     assert np.allclose(rates2, 2.0 * rates[Q_W / 4])
 
 

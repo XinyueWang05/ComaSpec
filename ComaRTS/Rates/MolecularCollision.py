@@ -1,4 +1,9 @@
-"""Neutral collisions with the ambient water gas.
+"""State-to-state neutral collisions with the ambient water gas.
+
+Each collision moves the molecule along one of its transitions, at a rate set
+by that transition's own coefficient — the collisional selection of real
+molecular collisions. The alternative, for molecules without state-to-state
+rates, is `ThermalizingCollision`; a mechanism list uses one or the other.
 
 For a thermal collider `c` the rate of `i -> j` is
 
@@ -39,7 +44,7 @@ from .TransitionMechanism import TransitionMechanism
 PARTNER = "H2O"
 
 
-class WaterWaterCollision(TransitionMechanism):
+class MolecularCollision(TransitionMechanism):
     """Neutral-collider excitation and de-excitation at the gas temperature."""
 
     partner = PARTNER
@@ -70,4 +75,4 @@ class WaterWaterCollision(TransitionMechanism):
                        / (np.pi * molecule.reduced_mass))
 
 
-__all__ = ["PARTNER", "WaterWaterCollision"]
+__all__ = ["PARTNER", "MolecularCollision"]

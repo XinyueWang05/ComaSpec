@@ -40,7 +40,7 @@ from .TransitionMechanism import TransitionMechanism
 PARTNER = "e-"
 
 
-class WaterElectronCollision(TransitionMechanism):
+class ElectronCollision(TransitionMechanism):
     """Electron-impact excitation and de-excitation at the electron temperature."""
 
     partner = PARTNER
@@ -77,4 +77,4 @@ class WaterElectronCollision(TransitionMechanism):
         return 2.0 * speed * sigma_e * a * scaled_bessel_k0(a)
 
 
-__all__ = ["PARTNER", "WaterElectronCollision"]
+__all__ = ["PARTNER", "ElectronCollision"]

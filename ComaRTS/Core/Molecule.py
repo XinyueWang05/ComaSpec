@@ -11,6 +11,10 @@ A molecule may name its `parent` species and `spin_isomer` (``"ortho"`` or
 convert one into the other), each carrying `parent="H2O"`, so that a
 `BackgroundGas` of total water can hand each its share of the production rate.
 
+`collision_cross_section` [m^2] is the molecule's average cross-section for
+collisions with the coma water, the single parameter of `ThermalizingCollision`
+(5e-18 m² = 5e-14 cm² is the value commonly adopted for comets).
+
 A molecule may also declare level-specific photochemical terms
 (`photochemical_production` [m^-3 s^-1], `photochemical_destruction` [s^-1]);
 they stay `None` for a molecule whose levels are neither fed nor destroyed
@@ -44,6 +48,7 @@ class Molecule:
         photochemical_destruction=None,
         parent=None,
         spin_isomer=None,
+        collision_cross_section=None,
         metadata=None,
     ):
         if not name:
@@ -97,6 +102,11 @@ class Molecule:
         if spin_isomer is not None and self.parent is None:
             raise ValidationError("a spin isomer needs its parent species (e.g. parent='H2O')")
         self.spin_isomer = spin_isomer
+        self.collision_cross_section = (
+            None if collision_cross_section is None else float(collision_cross_section))
+        if self.collision_cross_section is not None and not (
+                np.isfinite(self.collision_cross_section) and self.collision_cross_section > 0.0):
+            raise ValidationError("collision_cross_section must be finite and positive [m^2]")
         self.metadata = {} if metadata is None else dict(metadata)
 
     @property
