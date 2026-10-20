@@ -133,6 +133,8 @@ ComaRTS/
 ├── Instruments/
 │   ├── Instrument.py
 │   ├── BeamPattern.py
+│   ├── GaussianBeam.py
+│   ├── SpectralWindow.py
 │   ├── MIROInstrument.py
 │   └── ALMAInstrument.py
 │

@@ -18,6 +18,10 @@ KILOMETER = 1.0e3 * METER
 AU = 1.495978707e11 * METER
 GHz = 1.0e9 * HERTZ
 
+DEGREE = 3.141592653589793 / 180.0          #: [rad]
+ARCSEC = DEGREE / 3600.0                    #: [rad]
+JANSKY = 1.0e-26                            #: [W m^-2 Hz^-1]
+
 NUMBER_DENSITY = METER ** -3
 VELOCITY = METER / SECOND
 PRODUCTION_RATE = SECOND ** -1
@@ -33,6 +37,9 @@ __all__ = [
     "KILOMETER",
     "AU",
     "GHz",
+    "DEGREE",
+    "ARCSEC",
+    "JANSKY",
     "NUMBER_DENSITY",
     "VELOCITY",
     "PRODUCTION_RATE",
