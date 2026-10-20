@@ -2,7 +2,16 @@
 
 Sequence (v2 design spec section 5.1):
     boundaries -> centers -> velocity -> temperature -> density
-    -> electrons -> assemble props -> Coma -> (optional) initialize populations
+    -> [background colliders] -> electrons -> assemble props -> Coma
+    -> (optional) initialize populations
+
+With a `BackgroundGas` (design D18) the modelled molecule and the bulk gas are
+built separately on the same grid: `props[IDEN]` from the molecule's own
+production rate (for an ortho/para-H2O molecule, its share of the background's
+total water by default), `collider_density` from the background's total
+production rate and outflow, and the electrons from the background too — the
+ionosphere is made by the bulk gas, not by a trace species. Without one, the
+molecule is taken to be the whole coma gas (legacy behaviour).
 
 The factory keeps the physics in the swappable `Profiles/` objects; `Coma`
 remains a validated state container.
@@ -42,11 +51,12 @@ class ComaFactory:
         ncell,
         r_nucleus,
         r_outer,
-        production_rate,
         heliocentric_distance,
         nlevel,
+        production_rate=None,
         molecule=None,
         nucleus=None,
+        background=None,
     ):
         if ncell < 1:
             raise ValueError("ncell must be >= 1")
@@ -61,6 +71,11 @@ class ComaFactory:
         xbound = np.geomspace(r_nucleus, r_outer, ncell + 1)
         xcell = np.sqrt(xbound[:-1] * xbound[1:])
 
+        if production_rate is None:
+            if background is None:
+                raise ValueError("production_rate is required without a background gas")
+            production_rate = background.production_rate_of(molecule)
+
         velocity = self.velocity_profile.evaluate(xcell)
         temperature = self.temperature_profile.evaluate(xcell)
         density = self.density_profile.evaluate(
@@ -69,11 +84,26 @@ class ComaFactory:
             heliocentric_distance=heliocentric_distance,
             r_nucleus=r_nucleus,
         )
+
+        collider_names, collider_density = (), None
+        ionizing_rate, ionizing_velocity = production_rate, velocity
+        if background is not None:
+            background_velocity = (velocity if background.velocity_profile is None
+                                   else background.velocity_profile.evaluate(xcell))
+            collider_names = (background.name,)
+            collider_density = background.density_profile.evaluate(
+                xcell, background_velocity,
+                production_rate=background.production_rate,
+                heliocentric_distance=heliocentric_distance,
+                r_nucleus=r_nucleus,
+            )[None, :]
+            ionizing_rate, ionizing_velocity = background.production_rate, background_velocity
+
         electron_density, electron_temperature = self.electron_profile.evaluate(
             xcell=xcell,
-            velocity=velocity,
+            velocity=ionizing_velocity,
             temperature=temperature,
-            production_rate=production_rate,
+            production_rate=ionizing_rate,
             heliocentric_distance=heliocentric_distance,
         )
 
@@ -92,6 +122,9 @@ class ComaFactory:
             heliocentric_distance=heliocentric_distance,
             production_rate=production_rate,
             nucleus=nucleus,
+            collider_density=collider_density,
+            collider_names=collider_names,
+            background=background,
         )
         self.initializer.apply(coma, molecule=molecule)
         return coma.validate()
@@ -102,10 +135,11 @@ def make_coma(
     ncell,
     r_nucleus,
     r_outer,
-    production_rate,
     heliocentric_distance,
     nlevel,
+    production_rate=None,
     molecule=None,
+    background=None,
     initializer=None,
     velocity_profile=None,
     temperature_profile=None,
@@ -117,6 +151,9 @@ def make_coma(
 
     `nucleus` (a `Nucleus` with `radius == r_nucleus`) is attached as
     `coma.nucleus`, the inner radiative boundary the RT solvers read.
+    `background` (a `BackgroundGas`) supplies the collider density and the
+    electrons; `production_rate` may then be omitted for an ortho/para-H2O
+    `molecule`, which takes its share of the background water.
     """
     factory = ComaFactory(
         velocity_profile=velocity_profile,
@@ -134,4 +171,5 @@ def make_coma(
         nlevel=nlevel,
         molecule=molecule,
         nucleus=nucleus,
+        background=background,
     )

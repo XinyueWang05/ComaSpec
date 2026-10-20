@@ -68,6 +68,7 @@ ComaRTS/
 │
 ├── Core/
 │   ├── Coma.py
+│   ├── BackgroundGas.py
 │   ├── ComaFactory.py
 │   ├── Nucleus.py
 │   ├── Molecule.py

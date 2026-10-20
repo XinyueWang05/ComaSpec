@@ -47,4 +47,6 @@ class Water(Molecule):
             ],
             mass=m_h2o,
             reduced_mass=H2O_H2O_REDUCED_MASS,
+            parent="H2O",
+            spin_isomer="ortho",
         )

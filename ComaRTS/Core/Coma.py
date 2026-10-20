@@ -22,6 +22,13 @@ class Coma:
 
     Arrays are `float64`, C-contiguous. `props` is property-major
     `(nprops, ncell)`; `frac` and `population` are `(ncell, nlevel)`.
+
+    `props[IDEN]` is the density of the *modelled molecule*. Collision partners
+    have their own densities, `collider_density (ncollider, ncell)` [m^-3] with
+    one row per name in `collider_names` (e.g. ``("H2O",)``, the total water of
+    the `background` gas; design D18). A coma built without colliders keeps the
+    legacy self-collision rule: `collider("H2O")` is `props[IDEN]`, valid only
+    when the modelled molecule is all of the water.
     """
 
     def __init__(
@@ -36,6 +43,9 @@ class Coma:
         heliocentric_distance=None,
         production_rate=None,
         nucleus=None,
+        collider_density=None,
+        collider_names=(),
+        background=None,
         metadata=None,
     ):
         self.xcell = as_float64_c(xcell, name="xcell", ndim=1)
@@ -73,6 +83,13 @@ class Coma:
         self.production_rate = production_rate
         self.nucleus = nucleus
         self._validate_nucleus()
+        self.collider_names = tuple(str(name) for name in collider_names)
+        if len(set(self.collider_names)) != len(self.collider_names):
+            raise ValidationError(f"collider_names must be unique, got {self.collider_names}")
+        self.collider_density = as_float64_c(
+            np.zeros((0, self.ncell)) if collider_density is None else collider_density,
+            name="collider_density", shape=(len(self.collider_names), self.ncell))
+        self.background = background
         self.metadata = {} if metadata is None else dict(metadata)
 
     @staticmethod
@@ -115,11 +132,14 @@ class Coma:
         validate_array(self.props, name="props", shape=(NPROPS, ncell))
         validate_array(self.frac, name="frac", shape=(ncell, nlevel))
         validate_array(self.population, name="population", shape=(ncell, nlevel))
+        validate_array(self.collider_density, name="collider_density",
+                       shape=(len(self.collider_names), ncell))
 
         require_positive(self.props[ITEMP], name="gas_temperature")
         require_positive(self.props[ITEL], name="electron_temperature")
         require_nonnegative(self.props[IDEN], name="total_density")
         require_nonnegative(self.props[IELE], name="electron_density")
+        require_nonnegative(self.collider_density, name="collider_density")
         require_nonnegative(self.frac, name="frac")
         require_nonnegative(self.population, name="population")
 
@@ -165,6 +185,19 @@ class Coma:
     @property
     def electron_temperature(self):
         return self.props[ITEL]
+
+    def collider(self, name):
+        """Density [m^-3] of collision partner `name`, a `(ncell,)` view.
+
+        Without stored colliders, ``"H2O"`` falls back to `props[IDEN]`
+        (self-collision of a coma of water only).
+        """
+
+        if name in self.collider_names:
+            return self.collider_density[self.collider_names.index(name)]
+        if not self.collider_names and name == "H2O":
+            return self.props[IDEN]
+        raise KeyError(f"no collider {name!r} in the coma (have {self.collider_names})")
 
     @property
     def population_solve_mask(self):

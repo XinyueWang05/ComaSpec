@@ -6,6 +6,11 @@ its `MolecularLine` list, and per-molecule collision defaults such as
 `reduced_mass`. Transition-specific collision cross sections and pumping
 coefficients live on each `MolecularLine`.
 
+A molecule may name its `parent` species and `spin_isomer` (``"ortho"`` or
+``"para"``): ortho- and para-H2O are separate `Molecule`s (collisions do not
+convert one into the other), each carrying `parent="H2O"`, so that a
+`BackgroundGas` of total water can hand each its share of the production rate.
+
 A molecule may also declare level-specific photochemical terms
 (`photochemical_production` [m^-3 s^-1], `photochemical_destruction` [s^-1]);
 they stay `None` for a molecule whose levels are neither fed nor destroyed
@@ -17,6 +22,10 @@ from __future__ import annotations
 import numpy as np
 
 from ..Utils.Validation import ValidationError
+
+
+#: Allowed `Molecule.spin_isomer` values.
+SPIN_ISOMERS = (None, "ortho", "para")
 
 
 class Molecule:
@@ -33,6 +42,8 @@ class Molecule:
         collision_datasets=None,
         photochemical_production=None,
         photochemical_destruction=None,
+        parent=None,
+        spin_isomer=None,
         metadata=None,
     ):
         if not name:
@@ -80,6 +91,12 @@ class Molecule:
             raise ValidationError("mass must be finite and positive")
         if not np.isfinite(self.reduced_mass) or self.reduced_mass <= 0.0:
             raise ValidationError("reduced_mass must be finite and positive")
+        self.parent = None if parent is None else str(parent)
+        if spin_isomer not in SPIN_ISOMERS:
+            raise ValidationError(f"spin_isomer must be one of {SPIN_ISOMERS}, got {spin_isomer!r}")
+        if spin_isomer is not None and self.parent is None:
+            raise ValidationError("a spin isomer needs its parent species (e.g. parent='H2O')")
+        self.spin_isomer = spin_isomer
         self.metadata = {} if metadata is None else dict(metadata)
 
     @property
@@ -101,4 +118,4 @@ class Molecule:
         return tuple(line.label for line in self.transitions)
 
 
-__all__ = ["Molecule"]
+__all__ = ["Molecule", "SPIN_ISOMERS"]

@@ -9,7 +9,7 @@ uniform keyword-only call::
 
 Everything a mechanism needs comes from those objects (and from its own
 internal model): never from constructor arguments, loose arrays, or config
-flags. `WaterWaterCollision` reads `coma.props[IDEN]`/`props[ITEMP]`,
+flags. `WaterWaterCollision` reads `coma.collider("H2O")`/`props[ITEMP]`,
 `molecule.reduced_mass` and each `line.sigma_ul`; `WaterElectronCollision`
 reads `coma.props[IELE]`/`props[ITEL]`; `SolarPumping` reads
 `coma.heliocentric_distance` and each line's `pump_*_1au`; the radiative

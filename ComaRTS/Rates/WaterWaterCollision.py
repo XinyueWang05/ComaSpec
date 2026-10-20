@@ -4,9 +4,11 @@ For a thermal collider `c` the rate of `i -> j` is
 
     ``C^(c)_ij(r) = n_c(r) k^(c)_ij[T_g(r)]``   [s^-1]
 
-with the collider density `n_c = coma.props[IDEN]` — in the inner coma water
-collides mainly with itself, so the modelled-species density *is* the collider
-density — at the gas kinetic temperature `T_g = coma.props[ITEMP]`.
+with the collider density `n_c = coma.collider("H2O")` — the *total* water of the
+background gas, ortho and para alike, whatever the modelled molecule is (HDO,
+CH3OH, or one spin isomer of water itself; design D18) — at the gas kinetic
+temperature `T_g = coma.props[ITEMP]`. A coma built without a background falls
+back to `props[IDEN]`, the self-collision of a coma of water only.
 
 The mechanism owns its collision model, in this order of preference per
 transition:
@@ -44,7 +46,7 @@ class WaterWaterCollision(TransitionMechanism):
 
     def evaluate(self, *, coma, molecule, radiation_field):
         T_gas = coma.gas_temperature      # props[ITEMP] (ncell,)
-        n_gas = coma.total_density        # props[IDEN]  (ncell,)
+        n_gas = coma.collider(self.partner)   # total H2O (ncell,)
         rates = self.zero_rates(coma, molecule)
         for line in molecule.transitions:
             k_ul = self.deexcitation_coefficient(molecule, line, temperature=T_gas)

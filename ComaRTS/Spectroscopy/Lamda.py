@@ -161,7 +161,10 @@ class LamdaData:
         (none by default: the coma collider, H2O, is not in LAMDA). The
         molecule-level `reduced_mass` defaults to the pair with `collider_mass`
         (H2O), the value used by hard-sphere and thermalizing collision models.
+        Files listed in `SPIN_ISOMER_FILES` (``oh2o``, ``ph2o``) are tagged with
+        their parent species and spin isomer.
         """
+        parent, spin_isomer = SPIN_ISOMER_FILES.get(default_species(self.source), (None, None))
         species = species or default_species(self.source)
         energies = self.level_energy
         levels = [
@@ -193,6 +196,8 @@ class LamdaData:
             collision_datasets=datasets,
             mass=mass,
             reduced_mass=reduced_mass,
+            parent=parent,
+            spin_isomer=spin_isomer,
             metadata={"source": str(self.source), "lamda_name": self.name,
                       "collision_partners_available": self.partners},
         )
@@ -212,6 +217,10 @@ class LamdaData:
             E_lower=E[j],
             E_upper=E[i],
         )
+
+
+#: LAMDA file stems that hold one nuclear-spin isomer: stem -> (parent, spin_isomer).
+SPIN_ISOMER_FILES = {"oh2o": ("H2O", "ortho"), "ph2o": ("H2O", "para")}
 
 
 def default_species(path):
@@ -382,5 +391,5 @@ class _Cursor:
         raise ValidationError(f"{self.path.name} (data row {self.i}): {message}")
 
 
-__all__ = ["DATA_DIR", "Lamda", "LamdaCollisionTable", "LamdaData", "PARTNER_NAMES",
+__all__ = ["DATA_DIR", "Lamda", "LamdaCollisionTable", "LamdaData", "PARTNER_NAMES", "SPIN_ISOMER_FILES",
            "default_species"]

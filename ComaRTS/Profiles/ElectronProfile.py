@@ -11,7 +11,7 @@ plateau across the contact-surface scale `r_cs`:
 
 Electron density from ionization/recombination balance plus a floor:
 
-    k_ion = 4.1e-7 / r_h^2 ,   k_rec = 7.0e-13 (300/T_e)^0.5
+    k_ion = 4.1e-7 / r_h^2 ,   k_rec = k_rec300 (300/T_e)^0.5   [m^3 s^-1]
     n_e = x_ne * sqrt(Q k_ion / (v k_rec r_h^2)) (T_e/300)^0.15 (r_rec/r^2)(1 - e^{-r/r_rec})
           + 5.0e6 / r_h^2
 
@@ -20,6 +20,11 @@ contact and recombination surfaces, `x_ne` scales the ionospheric electron
 density but not the solar-wind floor `5e6 / r_h^2`. The defaults
 `x_re = 1, x_ne = 1` give the unscaled Biver (1997) model, which matches the
 Giotto measurements at 1P/Halley (Xie & Mumma 1992).
+
+The recombination coefficient at 300 K, `k_rec300`, defaults to 7.0e-13 m^3 s^-1
+(7e-7 cm^3 s^-1, Biver 1997). SUBLIME-D1DC, the code of Salazar Manzano et al.
+(2026), uses 3.0e-13 m^3 s^-1 (from RATE12), which raises the ionospheric
+electron density by sqrt(7/3) = 1.53.
 
 Values used in the literature:
 
@@ -46,13 +51,16 @@ import numpy as np
 
 
 class ElectronProfile:
-    def __init__(self, t_emax=1.0e4, x_re=1.0, x_ne=1.0):
+    def __init__(self, t_emax=1.0e4, x_re=1.0, x_ne=1.0, k_rec300=7.0e-13):
         if not np.isfinite(t_emax) or t_emax <= 0.0:
             raise ValueError("t_emax must be finite and positive")
         if not np.isfinite(x_re) or x_re <= 0.0:
             raise ValueError("x_re (contact-surface scaling) must be finite and positive")
         if not np.isfinite(x_ne) or x_ne < 0.0:
             raise ValueError("x_ne (electron-density scaling) must be finite and non-negative")
+        if not np.isfinite(k_rec300) or k_rec300 <= 0.0:
+            raise ValueError("k_rec300 (recombination coefficient at 300 K) must be finite and positive")
+        self.k_rec300 = float(k_rec300)
         self.t_emax = float(t_emax)
         self.x_re = float(x_re)
         self.x_ne = float(x_ne)
@@ -87,7 +95,7 @@ class ElectronProfile:
         t_e[outer] = self.t_emax
 
         k_ion = 4.1e-7 * r_h**-2
-        k_rec = 7.0e-13 * (300.0 / t_e) ** 0.5
+        k_rec = self.k_rec300 * (300.0 / t_e) ** 0.5
         n_e = (
             self.x_ne
             * np.sqrt(q * k_ion / (v * k_rec * r_h**2))
