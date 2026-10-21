@@ -89,7 +89,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..Results.MeanRadiationField import MeanRadiationField
-from .RTSolver import T_CMB, RTSolver, escape_beta
+from .RTSolver import T_CMB, RTSolver
 from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid
 
 
@@ -142,12 +142,8 @@ class SphericalLambdaSolver(RTSolver):
             wr = rays["weight"][:, None]
             for t in range(ntrans):
                 dtau = K[shell, t][..., None] * D
-                tau_before = np.cumsum(dtau, axis=1) - dtau
-                attenuation = np.exp(-tau_before)
-                emitted = E[shell, t][..., None] * D * escape_beta(dtau)
-                tau_total = tau_before[:, -1, :] + dtau[:, -1, :]
-                intensity = (attenuation * emitted).sum(axis=1)                 # (nray, nfreq)
-                transmitted = np.exp(-tau_total)
+                intensity, attenuation, transmitted = tracer.transfer(     # gas part (nray, nfreq)
+                    dtau, E[shell, t][..., None] * D, 0.0)
 
                 # Intensity entering each ray at its far end: the background, or
                 # the nucleus surface. `external` is the part not made by the gas.

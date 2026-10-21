@@ -1,4 +1,6 @@
-"""Ray tracing through spherical shells, shared by the population-coupling solvers.
+"""Ray tracing through spherical shells: the long-characteristic kernel shared by
+`SphericalLambdaSolver` (rays from every cell over directions) and
+`SphericalFormalSolver` (parallel observer rays at impact parameters); design D19.
 
 From a point at radius ``r_i`` a ray is followed backwards along ``d``,
 ``eta = d·r_hat`` its direction cosine. At path length ``s`` it is at radius
@@ -22,9 +24,13 @@ which makes the profile average along the piece exact:
 with `Φ` the normal CDF — the static ``Δs phi_v(y - u)`` when the velocity
 change vanishes, the Sobolev resonance length when it is large.
 
-Everything here is geometry and profiles: it depends on the grid, the velocity
-and the Doppler widths, not on the populations. Opacity and emission are
-applied by the callers.
+Observer rays (`observer_rays`) are the same record with the receiving point on
+the observer-side outer boundary, ``r_i = R_out`` and ``eta = -sqrt(1 - b²/R_out²)``,
+so ``u`` is the gas velocity toward the observer.
+
+`profile_path` is geometry and profiles: it depends on the grid, the velocity
+and the Doppler widths, not on the populations. `transfer` applies opacity and
+emission, summed over any lines that share a piece, and integrates the ray.
 """
 
 from __future__ import annotations
@@ -105,6 +111,48 @@ class ShellRayTracer:
             s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0)),
         )
         return {"eta": eta, "weight": weight, "s_c": s_c, "b2": b2, "s_end": s_end, "r_i": r_i}
+
+    @staticmethod
+    def observer_rays(grid, impact_parameter):
+        """Parallel lines of sight at impact parameters `b` [m] (sorted grid).
+
+        Each is received at the observer-side outer boundary and followed back
+        to the far boundary, or to the nucleus surface where ``b < R_N``; the
+        record has the layout of :meth:`rays` (``"hits"`` marks nucleus-bound rays).
+        """
+
+        b = np.asarray(impact_parameter, dtype=np.float64)
+        R_N, R_out = grid.rb[0], grid.rb[-1]
+        if b.ndim != 1 or np.any(b < 0.0) or np.any(b >= R_out):
+            raise ValidationError(f"impact parameters must lie in [0, R_out = {R_out:g} m)")
+        b2 = b**2
+        s_c = np.sqrt(R_out**2 - b2)                  # receiving point to closest approach
+        hits = b < R_N
+        s_end = np.where(hits, s_c - np.sqrt(np.maximum(R_N**2 - b2, 0.0)), 2.0 * s_c)
+        return {"eta": -s_c / R_out, "weight": np.ones_like(b), "s_c": s_c, "b2": b2,
+                "s_end": s_end, "r_i": R_out, "hits": hits}
+
+    @staticmethod
+    def transfer(dtau, emission, I_end):
+        """Integrate the pieces of each ray toward its receiving point.
+
+        `dtau` and `emission` are ``(nray, npiece, nfreq)``: the optical depth
+        ``Σ_l K_l <phi_l> Δs`` and emission measure ``Σ_l E_l <phi_l> Δs`` of each
+        piece, summed over the lines that share it, ordered from the receiving
+        point outward. A piece emits ``S (1 - e^-Δτ) = emission · beta(Δτ)``, so
+
+            ``I = Σ_pieces e^-τ_before · emission · beta(Δτ) + I_end e^-τ_total``.
+
+        Returns ``(I, attenuation, transmitted)``: the intensity at the
+        receiving point, ``e^-τ_before`` per piece, and ``e^-τ_total`` per ray.
+        """
+
+        tau_before = np.cumsum(dtau, axis=1) - dtau
+        attenuation = np.exp(-tau_before)
+        emitted = emission * escape_beta(dtau)
+        transmitted = np.exp(-(tau_before[:, -1, :] + dtau[:, -1, :]))
+        intensity = (attenuation * emitted).sum(axis=1) + I_end * transmitted
+        return intensity, attenuation, transmitted
 
     def receiving_nodes(self, grid, sigma, rays, k):
         """Gauss–Hermite nodes about receiving cell `k`'s own line center ``u_k = -v_k eta``."""

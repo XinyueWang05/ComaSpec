@@ -113,6 +113,10 @@ class Instrument(Observer, ABC):
         return quadrature.weight @ intensity
 
     @abstractmethod
+    def model_frequencies(self, window=None, **kwargs):
+        """Model frequencies [Hz] the formal solver evaluates for `window`."""
+
+    @abstractmethod
     def observe(self, intensity, *, quadrature, nu, **kwargs):
         """Reduce ray intensities `(nray, nnu)` on model frequencies `nu` to a `Spectrum`."""
 

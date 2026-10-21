@@ -84,21 +84,7 @@ class RTSolver(ABC):
     def line_state(self, coma, molecule, line):
         """Per-cell `K`, `E`, Doppler width and inversion mask for one line."""
 
-        optics = LineOptics(coma=coma, molecule=molecule, line=line)
-        kappa = optics.opacity_coefficient()
-        inverted = kappa < 0.0
-        prefactor = h * c / (4.0 * np.pi)
-        turbulence = getattr(line.line_profile, "sigma_v_turb", 0.0) or 0.0
-        sigma_v = GaussianLineProfile.sigma_v(
-            T=coma.gas_temperature, mass=molecule.mass, sigma_v_turb=turbulence
-        )
-        return LineState(
-            K=np.where(inverted, 0.0, prefactor * kappa),
-            E=prefactor * line.A_ul * optics.n_upper,
-            sigma_v=np.ascontiguousarray(np.broadcast_to(sigma_v, (coma.ncell,)), dtype=np.float64),
-            inverted=inverted,
-            J_ext=self.external_intensity(line),
-        )
+        return line_state(coma, molecule, line, background_temperature=self.background_temperature)
 
     def __repr__(self) -> str:
         return f"{self.name}(background_temperature={self.background_temperature})"
@@ -115,7 +101,27 @@ class LineState:
     J_ext: float           #: incident intensity B_nu(T_bg) [W m^-2 sr^-1 Hz^-1]
 
 
-# --- numerics shared by the population-coupling solvers -------------------------
+# --- numerics shared by the population-coupling and formal solvers -------------
+
+
+def line_state(coma, molecule, line, *, background_temperature=T_CMB):
+    """Per-cell `K`, `E`, Doppler width and inversion mask for one line."""
+
+    optics = LineOptics(coma=coma, molecule=molecule, line=line)
+    kappa = optics.opacity_coefficient()
+    inverted = kappa < 0.0
+    prefactor = h * c / (4.0 * np.pi)
+    turbulence = getattr(line.line_profile, "sigma_v_turb", 0.0) or 0.0
+    sigma_v = GaussianLineProfile.sigma_v(
+        T=coma.gas_temperature, mass=molecule.mass, sigma_v_turb=turbulence
+    )
+    return LineState(
+        K=np.where(inverted, 0.0, prefactor * kappa),
+        E=prefactor * line.A_ul * optics.n_upper,
+        sigma_v=np.ascontiguousarray(np.broadcast_to(sigma_v, (coma.ncell,)), dtype=np.float64),
+        inverted=inverted,
+        J_ext=planck(line.nu_ul, background_temperature),
+    )
 
 
 def planck(nu, temperature):
@@ -168,6 +174,7 @@ __all__ = [
     "RTSolver",
     "T_CMB",
     "escape_beta",
+    "line_state",
     "planck",
     "radiation_temperature",
     "trapped_per_tau",

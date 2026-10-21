@@ -80,12 +80,6 @@ ComaRTS/
 │   ├── VelocityProfile.py
 │   └── ElectronProfile.py
 │
-├── Geometry/
-│   ├── SphericalRayTracer.py
-│   ├── Ray.py
-│   ├── RaySegment.py
-│   └── BeamGeometry.py
-│
 ├── Spectroscopy/
 │   ├── EnergyLevel.py
 │   ├── MolecularLine.py
@@ -124,9 +118,9 @@ ComaRTS/
 │   ├── FormalRTSolver.py
 │   ├── LocalEscapeProbabilitySolver.py
 │   ├── SphericalLambdaSolver.py
+│   ├── ShellRays.py
 │   ├── SphericalFormalSolver.py
 │   ├── MonteCarloRadiationFieldSolver.py
-│   ├── SphericalLambdaSolver.py
 │   └── PlaneParallelDisortSolver.py
 │
 ├── Results/
@@ -1200,17 +1194,13 @@ solution = NonLTESolver(
     molecule=h2o,
 )
 
-velocity_bins = np.linspace(-3000.0, 3000.0, 241)
-
 spectrum = SphericalFormalSolver(...).solve(
     coma=solution.coma,
     molecule=h2o,
-    line=h2o.get_transition("1_10-1_01"),
-    observer=miro,
-    bins=velocity_bins,
+    observer=miro,          # rays and model frequencies come from the instrument (design D19)
 )
 
-assert spectrum.ta.shape == velocity_bins.shape
+assert spectrum.ta.shape == spectrum.frequency.shape
 ```
 
 Local EP can replace the spherical Λ solver without changing the population or formal-solution calls.
