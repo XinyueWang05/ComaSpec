@@ -25,3 +25,8 @@ env/
 
 # OS / editor
 .DS_Store
+
+# Local development workflow
+openspec/
+.claude/
+.codex/
