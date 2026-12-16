@@ -1,6 +1,6 @@
-# ComaRTS examples
+# ComaSpec examples
 
-Runnable, end-to-end examples of the ComaRTS pipeline. These are populated as the
+Runnable, end-to-end examples of the ComaSpec pipeline. These are populated as the
 implementation lands.
 
 Notebooks, in pipeline order:
@@ -45,7 +45,7 @@ Still to come:
   spectrum `T_A(v)`
 
 Notebooks expect to be run from the directory they live in (they put the repository root
-on `sys.path`, so ComaRTS need not be installed):
+on `sys.path`, so ComaSpec need not be installed):
 
 ```bash
 cd examples && jupyter lab rates_water.ipynb

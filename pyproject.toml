@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "comarts"
+name = "comaspec"
 version = "0.0.1"
-description = "ComaRTS (Coma Atmospheric Radiative Transfer Simulator) — a modular radiative transfer simulator for cometary atmospheres and planetary plume ejecta, with extensible solvers and high-performance computing."
+description = "ComaSpec (Coma Atmospheric Radiative Transfer Simulator) — a modular radiative transfer simulator for cometary atmospheres and planetary plume ejecta, with extensible solvers and high-performance computing."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -38,13 +38,13 @@ disort = ["pydisort", "torch"]
 dev = ["pytest>=7.0"]
 
 [project.urls]
-Homepage = "https://github.com/jihenghu/comarts"
+Homepage = "https://github.com/jihenghu/ComaSpec"
 
 [tool.hatch.build.targets.wheel]
-packages = ["ComaRTS"]
+packages = ["ComaSpec"]
 
 [tool.pytest.ini_options]
-testpaths = ["ComaRTS/Tests"]
+testpaths = ["ComaSpec/Tests"]
 pythonpath = ["."]
 addopts = ["--strict-markers"]
 markers = [
