@@ -23,9 +23,9 @@ Coma → Molecule/MolecularLine → LineProfile → Rates → RT (Local EP / Sph
      → Statistical Equilibrium → NonLTESolver → SphericalFormalSolver → Spectrum T_A(v)
 ```
 
-Deferred RT solvers (Monte Carlo, spherical Λ-iteration, plane-parallel DISORT)
-are stubs only. The binding design rules live in
-[`ComaSpec-project-design-spec-v2.md`](ComaSpec-project-design-spec-v2.md).
+The spherical Λ-iteration solver is implemented. Monte Carlo and plane-parallel
+DISORT solvers and the MIRO instrument are planned. The design rules live in the
+[design spec](https://github.com/jihenghu/ComaSpec/blob/529ae27/ComaSpec-project-design-spec-v2.md).
 
 ## Install (development)
 
