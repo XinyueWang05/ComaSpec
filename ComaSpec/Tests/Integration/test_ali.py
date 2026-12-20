@@ -12,8 +12,12 @@ fixed point of ``n -> SE(n, jBar(n))``, never the fixed point itself. Pinned her
     solver, and both reach the analytic LTE and optically thin limits;
 (c) at Q = 1e28 s^-1, ALI needs far fewer iterations under both solvers;
 (d) the controller's contract around ALI (errors, the raw field in the
-    solution) and the building blocks — `S` of the current populations, the
-    effective field and its masks, `A_ul (1 - Λ*)` — on hand-built inputs.
+    solution, what `metadata` records) and the building blocks — `S` of the
+    current populations, the effective field with its masks and clips,
+    `A_ul (1 - Λ*)` — on hand-built inputs;
+(e) the `jBar_eff` clip binds only at round-off under Local EP (Lee et al.
+    2011 seven-level water at 3.5, 2.5 and 1.3 AU), because `Λ*` is formed
+    from the same numbers as the trapped part of `jBar`.
 
 No expected value comes from the ALI code. References are
 
@@ -65,6 +69,7 @@ from ComaSpec.RTSolvers.RTSolver import planck
 from ComaSpec.Spectroscopy.MolecularData import Water
 from ComaSpec.Utils.Constants import c, h
 from ComaSpec.Utils.Indices import IDEN, ITEL, ITEMP, IVEL
+from ComaSpec.Utils.Validation import ValidationError
 
 pytestmark = pytest.mark.integration
 
@@ -120,15 +125,18 @@ def two_level_coma(molecule, *, production_rate, ncell):
                      initializer=LTEInitializer())
 
 
-def seven_level_coma(molecule, *, production_rate, ncell):
-    """Lee et al. (2011) 1.3 AU profiles, nucleus and OPR = 3, with `ncell` cells
-    and `production_rate` in place of the paper's 200 cells and 1.5e28 s^-1."""
+def seven_level_coma(molecule, *, production_rate=None, ncell, r_h=1.3):
+    """Lee et al. (2011) profiles at `r_h` [AU], nucleus and OPR = 3, with `ncell`
+    cells in place of the paper's 200; `production_rate` replaces the paper's Q
+    when given (the 1.3 AU tests use 1e28 instead of 1.5e28)."""
 
     L = lee2011()
-    case = L.CASES[1.3]
+    case = L.CASES[r_h]
+    if production_rate is None:
+        production_rate = case["Q"]
     return make_coma(
         ncell=ncell, r_nucleus=L.R_NUCLEUS, r_outer=L.R_OUTER,
-        heliocentric_distance=1.3, nlevel=molecule.nlevel, molecule=molecule,
+        heliocentric_distance=r_h, nlevel=molecule.nlevel, molecule=molecule,
         velocity_profile=L.LeeVelocity(case["v0"], case["v_inf"]),
         temperature_profile=L.LeeTemperature(case["T0"], case["T_inf"], case["q"]),
         density_profile=DensityProfile(beta=L.BETA_1AU),
@@ -324,6 +332,9 @@ def test_acceleration_none_is_bitwise_plain_iteration(kind):
     assert np.array_equal(solution.population, expected)
     assert solution.metadata["acceleration"] == "none"
     assert solution.radiation_field.lambda_star is not None
+    # No effective field is formed, so nothing can be clipped (zero or absent).
+    assert solution.metadata.get("ali_clipped", 0) == 0
+    assert solution.metadata.get("ali_clip_depth", 0.0) == 0.0
 
 
 def test_disort_solver_runs_under_plain_iteration():
@@ -543,12 +554,12 @@ class Recording:
 
 @needs_ali
 def test_ali_without_lambda_star_is_an_error():
-    """`"ali"` cannot be honoured by a field with no `Λ*`. `ValidationError`
-    subclasses `ValueError`, so either choice of type passes."""
+    """`"ali"` cannot be honoured by a field with no `Λ*`: the package's
+    `ValidationError` (agreed in the thread; it subclasses `ValueError`)."""
 
     molecule = Water()
     coma = two_level_coma(molecule, production_rate=Q_THICK, ncell=6)
-    with pytest.raises(ValueError, match="lambda_star"):
+    with pytest.raises(ValidationError, match="lambda_star"):
         controller(NoLambdaStar(LocalEscapeProbabilitySolver()), mechanisms(),
                    acceleration="ali", max_iter=3).solve(coma, molecule)
 
@@ -664,3 +675,135 @@ def test_spontaneous_emission_reads_the_effective_lambda_star():
     assert np.allclose(rates[:, line.level_upper, line.level_lower],
                        line.A_ul * np.array([0.75, 1.0, 0.1]), rtol=1.0e-15, atol=0.0)
     assert np.all(rates[:, line.level_lower, line.level_upper] == 0.0)
+
+
+@needs_ali
+@pytest.mark.parametrize("requested, rt_kind, applied", [
+    ("auto", "local", "ali"), ("ali", "local", "ali"), ("none", "local", "none"),
+    ("auto", "stripped", "none"), ("none", "stripped", "none"),
+])
+def test_metadata_records_requested_and_applied_mode(requested, rt_kind, applied):
+    """`acceleration_requested` is what the caller asked for; `acceleration` is
+    what was done with the fields (ALI needs `Λ*`)."""
+
+    molecule = Water()
+    coma = two_level_coma(molecule, production_rate=Q_THICK, ncell=6)
+    rt = LocalEscapeProbabilitySolver()
+    if rt_kind == "stripped":
+        rt = NoLambdaStar(rt)
+    solution = controller(rt, mechanisms(), acceleration=requested,
+                          tolerance=COUNT_TOL, max_iter=5).solve(coma, molecule)
+    assert solution.metadata["acceleration_requested"] == requested
+    assert solution.metadata["acceleration"] == applied
+
+
+@needs_ali
+def test_ali_with_disort_fails_before_touching_the_coma():
+    """DISORT returns no `Λ*`, so `"ali"` must fail before the initializer
+    rewrites the populations (here: an LTE coma and a ground-state initializer)."""
+
+    pytest.importorskip("pydisort")
+    from ComaSpec.RTSolvers.SphericalDisortSolver import SphericalDisortSolver
+
+    molecule = Water()
+    coma = two_level_coma(molecule, production_rate=Q_THICK, ncell=6)
+    frac, population = coma.frac.copy(), coma.population.copy()
+    solver = NonLTESolver(rt_solver=SphericalDisortSolver(n_mu=2, n_freq=3),
+                          mechanisms=mechanisms(), initializer=GroundStateInitializer(),
+                          acceleration="ali", max_iter=3)
+    with pytest.raises(ValidationError, match="lambda_star"):
+        solver.solve(coma, molecule)
+    assert np.array_equal(coma.frac, frac)
+    assert np.array_equal(coma.population, population)
+
+
+@pytest.mark.skipif(not HAS_ACCELERATED, reason="MeanRadiationField.accelerated not provided")
+def test_effective_field_rejects_bad_input_with_validation_error():
+    jBar = np.ones((2, 1))
+    S, defined = np.ones((2, 1)), np.ones((2, 1), dtype=bool)
+    with pytest.raises(ValidationError, match="lambda_star"):
+        MeanRadiationField(jBar).accelerated(S, defined)
+    with pytest.raises(ValidationError, match="shape"):
+        MeanRadiationField(jBar, lambda_star=np.zeros((2, 1))).accelerated(
+            np.ones((3, 1)), np.ones((3, 1), dtype=bool))
+
+
+@pytest.mark.skipif(not (HAS_ACCELERATED and HAS_ALI_FIELD),
+                    reason="MeanRadiationField.accelerated / ali_lambda_star not provided")
+def test_effective_field_clips_and_reports_the_clip():
+    """Hand-built: Λ* = -0.2 and 1.3 are clipped to [0, 1]; an entry with
+    jBar = 1 < Λ* S = 0.5 x 4 = 2 gives jBar_eff = 0, one clipped entry, and a
+    depth of (2 - 1) / max(1, 2) = 0.5 (the definition recorded in
+    `accelerated`); jBar_eff >= 0 everywhere."""
+
+    jBar = np.array([[1.0, 5.0], [3.0, 2.0]])
+    lam = np.array([[0.5, -0.2], [1.3, 0.25]])
+    S = np.array([[4.0, 1.0], [1.0, 4.0]])
+    effective = MeanRadiationField(jBar, lambda_star=lam).accelerated(
+        S, np.ones((2, 2), dtype=bool))
+
+    assert np.array_equal(effective.ali_lambda_star, [[0.5, 0.0], [1.0, 0.25]])
+    assert np.allclose(effective.jBar, [[0.0, 5.0], [2.0, 1.0]], rtol=1.0e-15, atol=0.0)
+    assert np.all(effective.jBar >= 0.0)
+    assert effective.metadata["ali_clipped"] == 1
+    assert effective.metadata["ali_clip_depth"] == pytest.approx(0.5, rel=1.0e-15)
+
+
+# --- (e) the clip binds only at round-off under Local EP ------------------------
+
+#: Round-off bound on the clip depth (relative to max(jBar, Λ* S)). Measured at
+#: 71f8636a on 20 cells, ALI to 1e-12: 0 / 0 / 4.4e-16 (3.5 / 2.5 / 1.3 AU; the
+#: clip binds in 0 / 0 / 92 entries over the run). With the earlier
+#: ``Λ* = 1 - <beta>`` the depth was 0 / 1.5e-10 / 9.4e-10, so 1e-12 separates
+#: round-off from a Λ* that does not match the trapped term by >100x each way.
+CLIP_DEPTH_ROUNDOFF = 1.0e-12
+
+
+@needs_ali
+def test_local_lambda_star_matches_the_trapped_term():
+    """Λ* S must be exactly the trapped part of jBar: under Local EP
+    ``jBar = Λ* S + <beta> J_ext + nucleus term`` wherever S is defined. Measured
+    3.8e-16 of jBar (round-off; bound 1e-13). Λ* equals ``1 - <beta>`` only to
+    round-off: 3.2e-14 measured over Q = 1e16..1e30, bound 1e-12."""
+
+    molecule = seven_level_water()
+    coma = seven_level_coma(molecule, production_rate=Q_THICK, ncell=20)
+    field = LocalEscapeProbabilitySolver().solve(coma, molecule)
+    S, defined = rt_module.source_function(coma, molecule)
+
+    nucleus = field.metadata.get("nucleus_term")
+    rest = (field.jBar - field.lambda_star * S
+            - field.escape_probability * field.jBar_external
+            - (0.0 if nucleus is None else nucleus))
+    assert np.max(np.abs(np.where(defined, rest, 0.0)) / field.jBar) <= 1.0e-13
+    assert np.max(np.abs(field.lambda_star - (1.0 - field.escape_probability))) <= 1.0e-12
+
+
+@functools.lru_cache(maxsize=None)
+def lee_plain_reference(r_h):
+    molecule = seven_level_water()
+    coma = seven_level_coma(molecule, ncell=20, r_h=r_h)
+    population, history = plain_iteration(LocalEscapeProbabilitySolver(),
+                                          mechanisms(solar=True), coma, molecule,
+                                          tolerance=1.0e-12, max_iter=400)
+    assert history[-1] <= 1.0e-12
+    return population, coma.total_density.copy()
+
+
+@needs_ali
+@pytest.mark.parametrize("r_h", [3.5, 2.5, 1.3])
+def test_clip_binds_only_at_roundoff_under_local_ep(r_h):
+    """Lee et al. (2011) seven-level water at its own Q, 20 cells, Local EP.
+    Plain (to 1e-12, 30 / 94 / 177 iterations) and ALI (to 1e-12, 12 / 12 / 19)
+    measured 2.6e-13 / 3.0e-12 / 9.5e-12 apart; bound 1e-10."""
+
+    expected, n_tot = lee_plain_reference(r_h)
+    molecule = seven_level_water()
+    coma = seven_level_coma(molecule, ncell=20, r_h=r_h)
+    solution = controller(LocalEscapeProbabilitySolver(), mechanisms(solar=True),
+                          acceleration="ali", tolerance=1.0e-12,
+                          max_iter=100).solve(coma, molecule)
+
+    assert solution.converged
+    assert solution.metadata["ali_clip_depth"] <= CLIP_DEPTH_ROUNDOFF
+    assert relative_error(solution.population, expected, n_tot) <= 1.0e-10
