@@ -10,7 +10,10 @@ fixed point of ``n -> SE(n, jBar(n))``, never the fixed point itself. Pinned her
 (b) ALI and plain iteration reach the same populations, for two-level and
     seven-level water, under the local escape-probability and the spherical Λ
     solver, and both reach the analytic LTE and optically thin limits;
-(c) at Q = 1e28 s^-1, ALI needs far fewer iterations under both solvers.
+(c) at Q = 1e28 s^-1, ALI needs far fewer iterations under both solvers;
+(d) the controller's contract around ALI (errors, the raw field in the
+    solution) and the building blocks — `S` of the current populations, the
+    effective field and its masks, `A_ul (1 - Λ*)` — on hand-built inputs.
 
 No expected value comes from the ALI code. References are
 
@@ -32,6 +35,7 @@ Tests that need ``NonLTESolver(acceleration=...)`` skip until it exists.
 from __future__ import annotations
 
 import functools
+import importlib
 import inspect
 
 import numpy as np
@@ -59,6 +63,7 @@ from ComaSpec.Results.MeanRadiationField import MeanRadiationField
 from ComaSpec.RTSolvers import LocalEscapeProbabilitySolver, SphericalLambdaSolver
 from ComaSpec.RTSolvers.RTSolver import planck
 from ComaSpec.Spectroscopy.MolecularData import Water
+from ComaSpec.Utils.Constants import c, h
 from ComaSpec.Utils.Indices import IDEN, ITEL, ITEMP, IVEL
 
 pytestmark = pytest.mark.integration
@@ -511,3 +516,151 @@ def test_ali_needs_far_fewer_iterations_at_q1e28(levels, kind):
 
     assert solution.converged
     assert solution.n_iter <= plain_count(history) // 3
+
+
+# --- (d) the contract around ALI, on hand-built inputs ---------------------------
+#
+# Every expected value below is written down by hand or is a physical identity
+# (S = B_nu(T) in LTE). The building blocks are tested only if lane 1 provides
+# them under these names; otherwise the test skips with the reason.
+
+rt_module = importlib.import_module("ComaSpec.RTSolvers.RTSolver")
+HAS_SOURCE_FUNCTION = hasattr(rt_module, "source_function")
+HAS_ACCELERATED = hasattr(MeanRadiationField, "accelerated")
+HAS_ALI_FIELD = "ali_lambda_star" in inspect.signature(MeanRadiationField.__init__).parameters
+
+
+class Recording:
+    """Pass an RT solver through, keeping the last field it returned."""
+
+    def __init__(self, rt):
+        self.rt, self.name, self.last = rt, getattr(rt, "name", type(rt).__name__), None
+
+    def solve(self, coma, molecule):
+        self.last = self.rt.solve(coma, molecule)
+        return self.last
+
+
+@needs_ali
+def test_ali_without_lambda_star_is_an_error():
+    """`"ali"` cannot be honoured by a field with no `Λ*`. `ValidationError`
+    subclasses `ValueError`, so either choice of type passes."""
+
+    molecule = Water()
+    coma = two_level_coma(molecule, production_rate=Q_THICK, ncell=6)
+    with pytest.raises(ValueError, match="lambda_star"):
+        controller(NoLambdaStar(LocalEscapeProbabilitySolver()), mechanisms(),
+                   acceleration="ali", max_iter=3).solve(coma, molecule)
+
+
+@needs_ali
+@pytest.mark.parametrize("value", ["ALI", "fast", "", None])
+def test_unknown_acceleration_is_an_error(value):
+    molecule = Water()
+    coma = two_level_coma(molecule, production_rate=Q_THICK, ncell=6)
+    with pytest.raises(ValueError, match="acceleration"):
+        NonLTESolver(rt_solver=LocalEscapeProbabilitySolver(), mechanisms=mechanisms(),
+                     acceleration=value, max_iter=3).solve(coma, molecule)
+
+
+@needs_ali
+@pytest.mark.parametrize("kind", ["local", "spherical"])
+def test_solution_keeps_the_raw_field(kind):
+    """The solution stores what the RT solver returned in the last step, not the
+    effective field `jBar - Λ* S` that only the SE solve sees."""
+
+    molecule = Water()
+    coma = two_level_coma(molecule, production_rate=Q_THICK, ncell=THICK["two", kind]["ncell"])
+    rt = Recording(rt_solver(kind))
+    solution = controller(rt, mechanisms(), acceleration="ali", tolerance=COUNT_TOL,
+                          max_iter=50).solve(coma, molecule)
+
+    assert solution.metadata["acceleration"] == "ali"
+    assert np.array_equal(solution.jBar, rt.last.jBar)
+    assert np.array_equal(solution.radiation_field.lambda_star, rt.last.lambda_star)
+
+
+def lte_coma_with_edge_cells(molecule, T=60.0):
+    """Five cells in LTE at `T`; cell 1 has every molecule in the second level
+    (inverting the lines whose upper level it is), cell 3 has no gas."""
+
+    coma = dense_coma(molecule, ncell=5, T=T)
+    LTEInitializer().apply(coma, molecule)
+    coma.frac[1] = 0.0
+    coma.frac[1, 1] = 1.0
+    coma.props[IDEN, 3] = 0.0
+    coma.frac[3] = 0.0
+    coma.fraction_to_population()
+    return coma
+
+
+@pytest.mark.skipif(not HAS_SOURCE_FUNCTION, reason="RTSolver.source_function not provided")
+@pytest.mark.parametrize("levels", ["two", "seven"])
+def test_source_function_is_planck_in_lte_and_zero_where_undefined(levels):
+    """Where the opacity is positive, S is the two-level identity
+    ``S = (2 h nu^3/c^2) / (n_l g_u / (n_u g_l) - 1)`` of the populations (measured
+    to 4.4e-16, so 1e-12). In the LTE cells that is B_nu(60 K): to 4.4e-16 for
+    the two-level molecule, to 4.7e-7 for seven levels because LAMDA's level
+    energies and line frequencies differ by up to 1.4e-7 relative (bound 2e-6).
+    Elsewhere `defined` follows the sign of ``n_l g_u/g_l - n_u``, S = 0 where it
+    is false, and nothing overflows or divides by zero on the way."""
+
+    molecule = limit_molecule(levels)
+    coma = lte_coma_with_edge_cells(molecule)
+    with np.errstate(all="raise"):
+        S, defined = rt_module.source_function(coma, molecule)
+
+    n = coma.population
+    nu = np.array([line.nu_ul for line in molecule.transitions])
+    for t, line in enumerate(molecule.transitions):
+        n_l, n_u = n[:, line.level_lower], n[:, line.level_upper]
+        positive = n_l * line.g_upper / line.g_lower - n_u > 0.0
+        assert np.array_equal(defined[:, t], positive)
+        assert np.all(S[~positive, t] == 0.0)
+        assert np.all(np.isfinite(S[:, t]))
+        emitting = positive & (n_u > 0.0)
+        ratio = n_l[emitting] * line.g_upper / (n_u[emitting] * line.g_lower)
+        expected = 2.0 * h * line.nu_ul**3 / c**2 / (ratio - 1.0)
+        assert np.allclose(S[emitting, t], expected, rtol=1.0e-12, atol=0.0)
+    lte = [0, 2, 4]
+    rtol = 1.0e-12 if levels == "two" else 2.0e-6
+    assert np.allclose(S[lte], planck(nu, 60.0)[None, :], rtol=rtol, atol=0.0)
+    assert not defined[3].any()
+    assert not defined[1, 0]                     # the line whose upper level is filled
+
+
+@pytest.mark.skipif(not (HAS_ACCELERATED and HAS_ALI_FIELD),
+                    reason="MeanRadiationField.accelerated / ali_lambda_star not provided")
+def test_effective_field_masks_lambda_star_where_s_is_undefined():
+    """Hand-built 3 x 2 field with Λ* in [0, 1) and jBar > Λ* S everywhere, so
+    neither clip is involved: where S is defined, jBar_eff = jBar - Λ* S and the
+    Λ* used is the input; where it is not, the step is plain (Λ* = 0, jBar)."""
+
+    jBar = np.array([[4.0, 3.0], [2.0, 5.0], [6.0, 1.0]])
+    lam = np.array([[0.5, 0.25], [0.75, 0.0], [0.9, 0.5]])
+    S = np.array([[2.0, 4.0], [0.0, 3.0], [5.0, 0.0]])
+    defined = np.array([[True, True], [False, True], [True, False]])
+    field = MeanRadiationField(jBar, lambda_star=lam)
+
+    effective = field.accelerated(S, defined)
+    expected_lam = np.where(defined, lam, 0.0)
+    assert np.array_equal(effective.ali_lambda_star, expected_lam)
+    assert np.allclose(effective.jBar, [[3.0, 2.0], [2.0, 5.0], [1.5, 1.0]],
+                       rtol=1.0e-15, atol=0.0)
+    assert np.array_equal(field.jBar, jBar)               # the raw field is untouched
+
+
+@pytest.mark.skipif(not HAS_ALI_FIELD, reason="MeanRadiationField(ali_lambda_star=...) not provided")
+def test_spontaneous_emission_reads_the_effective_lambda_star():
+    """A_ul (1 - Λ*) per cell and line: Λ* = 0.25 gives 0.75 A_ul, Λ* = 0 gives A_ul."""
+
+    molecule = Water()
+    coma = dense_coma(molecule, ncell=3)
+    lam = np.array([[0.25], [0.0], [0.9]])
+    field = MeanRadiationField(np.zeros((3, 1)), ali_lambda_star=lam)
+    rates = SpontaneousEmission().evaluate(coma=coma, molecule=molecule, radiation_field=field)
+
+    line = molecule.transitions[0]
+    assert np.allclose(rates[:, line.level_upper, line.level_lower],
+                       line.A_ul * np.array([0.75, 1.0, 0.1]), rtol=1.0e-15, atol=0.0)
+    assert np.all(rates[:, line.level_lower, line.level_upper] == 0.0)
