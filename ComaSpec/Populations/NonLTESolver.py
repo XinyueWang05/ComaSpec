@@ -101,8 +101,13 @@ class NonLTESolver:
         ``"auto"`` (default): accelerated Λ-iteration whenever the radiation
         field provides `lambda_star`, plain Λ-iteration otherwise; ``"ali"``:
         always accelerated, an error for a field without `lambda_star`;
-        ``"none"``: plain Λ-iteration. The choice made is recorded in
-        `NonLTESolution.metadata["acceleration"]`.
+        ``"none"``: plain Λ-iteration. `NonLTESolution.metadata` records the
+        request (``"acceleration_requested"``) and what was applied to the
+        last field (``"acceleration"``; a solver either always or never
+        returns `lambda_star`, so this holds for every iteration), and under
+        ALI how often `jBar_eff` was clipped at zero over the whole run
+        (``"ali_clipped"``, ``"ali_clip_depth"``; see
+        `MeanRadiationField.accelerated`).
     """
 
     def __init__(
@@ -166,8 +171,16 @@ class NonLTESolver:
     def solve(self, coma, molecule):
         """Iterate to convergence and return a `NonLTESolution`."""
 
+        if self.acceleration == "ali" and not getattr(
+            self.rt_solver, "provides_lambda_star", True
+        ):
+            raise ValidationError(
+                f"acceleration='ali' needs a radiation field with lambda_star; "
+                f"{type(self.rt_solver).__name__} does not provide one"
+            )
         self.initialize(coma, molecule)
         floor = self.residual_floor(coma)
+        self.ali_clipped, self.ali_clip_depth = 0, 0.0
         history = []
         field = None
         residual = float("inf")
@@ -194,6 +207,9 @@ class NonLTESolver:
                 "rt_solver": getattr(self.rt_solver, "name", type(self.rt_solver).__name__),
                 "mechanisms": list(self.se_solver.builder.mechanism_names),
                 "acceleration": self.applied_acceleration(field),
+                "acceleration_requested": self.acceleration,
+                "ali_clipped": self.ali_clipped,
+                "ali_clip_depth": self.ali_clip_depth,
                 "relaxation": self.relaxation,
                 "max_iter": self.max_iter,
                 "initializer": (
@@ -226,6 +242,9 @@ class NonLTESolver:
         if self.applied_acceleration(field) == "ali":
             # S_old: the source functions of the populations the field was made from
             driving = field.accelerated(*source_function(coma, molecule))
+            self.ali_clipped = getattr(self, "ali_clipped", 0) + driving.metadata["ali_clipped"]
+            self.ali_clip_depth = max(getattr(self, "ali_clip_depth", 0.0),
+                                      driving.metadata["ali_clip_depth"])
         equilibrium = self.se_solver.solve(coma, molecule, driving)
         updated = self.relax(previous, equilibrium)
         self.accept(coma, updated)

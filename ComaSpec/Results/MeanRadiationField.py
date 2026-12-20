@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..Utils.Validation import ValidationError
+
 
 class MeanRadiationField:
     """Holds `jBar (ncell, ntransition)`, `jBar_ul = ∫ J_nu phi_ul dnu`.
@@ -65,21 +67,34 @@ class MeanRadiationField:
         same ``Λ*`` enters `jBar_eff` and the spontaneous emission
         ``A_ul (1 - Λ*)``; it changes only how fast the iteration gets there.
         The masks select between safe values (no 0/0 or inf in the dropped
-        branch), as `escape_beta` does. ``jBar_eff`` is clipped at zero against
-        round-off; it is non-negative in exact arithmetic.
+        branch), as `escape_beta` does.
+
+        ``jBar_eff`` is non-negative in exact arithmetic, but in a thick line it
+        is the small difference of two nearly equal numbers, so it is clipped at
+        zero. When `lambda_star` is formed from the same numbers as `jBar`, as
+        both solvers do, the clip catches only round-off. How often it binds and
+        how deep are recorded in `metadata` (``ali_clipped``, the number of
+        clipped entries, and ``ali_clip_depth``, the largest clipped amount
+        relative to ``max(jBar, Λ* S)`` of that entry), so a solver whose
+        `lambda_star` does not match its `jBar` shows up.
         """
 
         if self.lambda_star is None:
-            raise ValueError("accelerated() needs a field with lambda_star")
+            raise ValidationError("accelerated() needs a field with lambda_star")
         source = np.asarray(source, dtype=np.float64)
         defined = np.asarray(defined, dtype=bool)
         if source.shape != self.jBar.shape or defined.shape != self.jBar.shape:
-            raise ValueError(
+            raise ValidationError(
                 f"source and defined must have shape {self.jBar.shape}, "
                 f"got {source.shape} and {defined.shape}"
             )
         lam = np.clip(np.where(defined, self.lambda_star, 0.0), 0.0, 1.0)
-        jBar_eff = np.maximum(self.jBar - lam * np.where(defined, source, 0.0), 0.0)
+        local = lam * np.where(defined, source, 0.0)
+        difference = self.jBar - local
+        clipped = difference < 0.0
+        scale = np.maximum(np.maximum(self.jBar, local), np.finfo(np.float64).tiny)
+        depth = float(np.max(np.where(clipped, -difference / scale, 0.0), initial=0.0))
+        jBar_eff = np.maximum(difference, 0.0)
         return MeanRadiationField(
             jBar_eff,
             jBar_external=self.jBar_external,
@@ -87,7 +102,9 @@ class MeanRadiationField:
             lambda_star=self.lambda_star,
             lambda_operator=self.lambda_operator,
             inverted=self.inverted,
-            metadata={**self.metadata, "ali": True},
+            metadata={**self.metadata, "ali": True,
+                      "ali_clipped": int(np.count_nonzero(clipped)),
+                      "ali_clip_depth": depth},
             ali_lambda_star=lam,
         )
 

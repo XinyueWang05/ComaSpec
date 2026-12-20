@@ -49,6 +49,9 @@ T_CMB = 2.725
 class RTSolver(ABC):
     """Compute `jBar` from `coma.population`; subclasses choose the transfer model."""
 
+    #: Whether `solve` returns `lambda_star`, which accelerated Λ-iteration needs.
+    provides_lambda_star = True
+
     def __init__(self, *, background_temperature=T_CMB):
         T = float(background_temperature)
         if not np.isfinite(T) or T < 0.0:
@@ -185,7 +188,11 @@ def source_function(coma, molecule):
     S = np.zeros(shape)
     defined = np.zeros(shape, dtype=bool)
     for t, line in enumerate(molecule.transitions):
+        # S does not depend on the incident field, so the default background
+        # temperature of `line_state` is as good as the RT solver's own.
         state = line_state(coma, molecule, line)
+        # `line_state` already zeroes K where the populations are inverted;
+        # the inversion is excluded explicitly all the same.
         ok = (state.K > 0.0) & ~state.inverted
         safe_K = np.where(ok, state.K, 1.0)
         S[:, t] = np.where(ok, state.E / safe_K, 0.0)
