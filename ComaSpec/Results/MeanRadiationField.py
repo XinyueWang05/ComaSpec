@@ -26,6 +26,11 @@ class MeanRadiationField:
     * `inverted` — bool mask of cells whose opacity was negative and was
       treated as zero (no maser amplification);
     * `metadata` — free-form solver settings.
+
+    One attribute is *not* ignored by the mechanisms: `ali_lambda_star`, set only
+    on the effective field of accelerated Λ-iteration (`accelerated`). When it is
+    present, `jBar` already has ``ali_lambda_star * S`` removed and
+    `SpontaneousEmission` uses ``A_ul (1 - ali_lambda_star)``.
     """
 
     def __init__(
@@ -38,6 +43,7 @@ class MeanRadiationField:
         lambda_operator=None,
         inverted=None,
         metadata=None,
+        ali_lambda_star=None,
     ):
         self.jBar = np.ascontiguousarray(jBar, dtype=np.float64)  # (ncell, ntransition)
         self.jBar_external = _optional(jBar_external)
@@ -46,6 +52,44 @@ class MeanRadiationField:
         self.lambda_operator = _optional(lambda_operator)
         self.inverted = None if inverted is None else np.ascontiguousarray(inverted, dtype=bool)
         self.metadata = {} if metadata is None else dict(metadata)
+        self.ali_lambda_star = _optional(ali_lambda_star)
+
+    def accelerated(self, source, defined):
+        """The effective field of accelerated Λ-iteration (Rybicki & Hummer 1991).
+
+        ``jBar_eff = jBar - Λ* S_old`` with ``Λ* = lambda_star`` where the source
+        function `source` of the current populations is `defined`, clipped to
+        ``[0, 1]``, and ``Λ* = 0`` elsewhere: where the opacity is zero or the
+        populations are inverted, the step falls back to plain Λ-iteration.
+        Any such choice of ``Λ*`` leaves the fixed point unchanged, because the
+        same ``Λ*`` enters `jBar_eff` and the spontaneous emission
+        ``A_ul (1 - Λ*)``; it changes only how fast the iteration gets there.
+        The masks select between safe values (no 0/0 or inf in the dropped
+        branch), as `escape_beta` does. ``jBar_eff`` is clipped at zero against
+        round-off; it is non-negative in exact arithmetic.
+        """
+
+        if self.lambda_star is None:
+            raise ValueError("accelerated() needs a field with lambda_star")
+        source = np.asarray(source, dtype=np.float64)
+        defined = np.asarray(defined, dtype=bool)
+        if source.shape != self.jBar.shape or defined.shape != self.jBar.shape:
+            raise ValueError(
+                f"source and defined must have shape {self.jBar.shape}, "
+                f"got {source.shape} and {defined.shape}"
+            )
+        lam = np.clip(np.where(defined, self.lambda_star, 0.0), 0.0, 1.0)
+        jBar_eff = np.maximum(self.jBar - lam * np.where(defined, source, 0.0), 0.0)
+        return MeanRadiationField(
+            jBar_eff,
+            jBar_external=self.jBar_external,
+            escape_probability=self.escape_probability,
+            lambda_star=self.lambda_star,
+            lambda_operator=self.lambda_operator,
+            inverted=self.inverted,
+            metadata={**self.metadata, "ali": True},
+            ali_lambda_star=lam,
+        )
 
     @property
     def ntransition(self):
